@@ -106,7 +106,15 @@ None is expected to matter for retrieval.
 Each milestone lists the files added, the major change, and a **Learning and concepts** block.
 
 ### R0. Setup and corpus
-- **Added:** `pyproject.toml`, `.gitignore`, `src/rag/corpus.py`, `src/rag/probe.py`, `src/rag/embed.py`, `data/SOURCE.json`, `tests/` (23 tests that never need the real book)
+- **Added:**
+  - `pyproject.toml`: declares the package and its dependencies (pypdf, ollama, numpy) plus the dev extras (pytest, and reportlab to build the tiny test PDF). It also tells pytest to find the code under `src/`.
+  - `.gitignore`: keeps the book, derived data, the virtualenv and caches out of Git, so the repo holds only code and the small manifest.
+  - `src/rag/corpus.py`: records which book we use. `register` writes its URL, licence, page count and SHA-256 to `data/SOURCE.json`, and `verify` fails if the file ever changes. It hashes the file in 1 MB pieces, so a large PDF never has to fit in memory.
+  - `src/rag/probe.py`: the first look at extraction quality, using pypdf. It counts pages and chapters, and flags glyph-name junk, ligatures, math symbols and repeated headers. It showed pypdf was unusable on 460 of 472 pages.
+  - `src/rag/embed.py`: wraps the local `ollama.embed` call, implements cosine similarity, and runs a smoke test that checks related sentences score higher than unrelated ones. The embedder is passed in as a function, so tests use a fake.
+  - `data/SOURCE.json`: the manifest `corpus.py` writes: URL, licence, download date, SHA-256, size and pages.
+  - `tests/`: 23 tests that use a tiny generated PDF and a fake embedder, so they never need the real book or Ollama.
+- **Changed:** nothing yet, this is the first milestone.
 - **Major change:** the project can register the book with a fingerprint, report how clean its extracted text is, and confirm the embedding model works.
 - **Why:** every later score (recall, citation accuracy) only means something for one exact copy of the book, and every later step depends on text extraction and embeddings working. R0 proves both before anything is built on them.
 
@@ -123,8 +131,19 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Why dependency injection in tests.** The embedder is passed in as a function, so tests use a fake and never need Ollama running.
 
 ### R1. Extraction, cleaning and chunking
-- **Added:** `src/rag/extract.py`, `compare.py`, `clean.py`, `structure.py`, `chunk.py`, `store.py`, `ingest.py`, `show.py`, and tests for each (111 tests in total)
-- **Changed:** `probe.py` (glyph-name pattern narrowed so URLs are not counted as damage), `pyproject.toml` (optional `compare` extra for pymupdf)
+- **Added:**
+  - `src/rag/extract.py`: four PDF extractors (pypdf, poppler, poppler with `-layout`, pymupdf) behind one interface: each takes the PDF path and returns one string per page. That makes them easy to score side by side and to swap.
+  - `src/rag/compare.py`: scores the extractors on the whole book, using damage counts (glyph names, ligatures, words broken at line ends) and 15 known phrases checked by eye. Poppler `-layout` won.
+  - `src/rag/clean.py`: turns raw page text into clean pages. It splits off the running header and the printed page number, replaces ligatures, normalizes accents, rejoins words hyphenated at line ends (only when the joined word occurs elsewhere in the book), and removes the left margin.
+  - `src/rag/structure.py`: rebuilds the book's chapters and sections from three sources that cross-check each other (bookmarks, table of contents, body headings). Anything it cannot place is reported as a problem instead of guessed.
+  - `src/rag/chunk.py`: cuts the book into passages with three strategies that produce the same chunk type. The document-aware one works one section at a time, keeps pseudo-code with the paragraph that introduces it, holds footnotes back, and splits exercises at problem numbers. Recursive and fixed-window baselines are there for R3 to compare. Every chunk carries chapter, section, kind and printed pages.
+  - `src/rag/store.py`: the SQLite chunk store. Each chunk has a content hash, and `sync_chunks` applies only the difference (add, update, remove) in one transaction, which makes ingestion idempotent.
+  - `src/rag/ingest.py`: runs the whole pipeline (verify, extract, clean, structure, chunk, sync). It is safe to re-run, and `--strategy all` builds all three chunk sets.
+  - `src/rag/show.py`: an inspector for the store. It shows counts, and lets you look at one chunk by id, a whole section, random samples, or a phrase search.
+  - `tests/`: new tests for extract, clean, structure, chunk and store (111 tests in total, all on tiny generated books).
+- **Changed:**
+  - `src/rag/probe.py`: the glyph-name pattern now only matches names with a font-variant suffix (such as `oldstyle` or `c2sc`). The old pattern counted URL paths like `/creativecommons.org` as extraction damage, a bug found by running it on the real book. `tests/test_probe.py` gained a test for it.
+  - `pyproject.toml`: added an optional `compare` extra that installs pymupdf, used only to benchmark a third extractor.
 - **Major change:** the PDF becomes 574 citable chunks in a SQLite store, each with chapter, section, kind and printed pages, and ingestion is idempotent.
 - **Why:** retrieval can only find what the chunks contain and can only cite what their metadata says. Poor text, wrong boundaries or missing page numbers cap every later score, so this is built and checked before any search exists.
 
