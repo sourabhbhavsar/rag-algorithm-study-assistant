@@ -22,10 +22,14 @@ Embedder = Callable[[list[str]], np.ndarray]
 
 
 def ollama_embed(texts: list[str], model: str = DEFAULT_MODEL) -> np.ndarray:
-    """Embed with the local Ollama server. Returns an array of shape (len(texts), dimension)."""
+    """Embed with the local Ollama server. Returns an array of shape (len(texts), dimension).
+
+    truncate=False: if a text is longer than the model's context window, raise an error instead of silently embedding
+    only its beginning (which would index a long, code-heavy chunk incompletely without anyone noticing).
+    """
     import ollama
 
-    response = ollama.embed(model=model, input=texts)
+    response = ollama.embed(model=model, input=texts, truncate=False)
     return np.array(response["embeddings"], dtype=np.float32)
 
 

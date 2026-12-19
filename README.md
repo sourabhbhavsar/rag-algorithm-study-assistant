@@ -9,7 +9,7 @@
 ![NumPy](https://img.shields.io/badge/vectors-NumPy-013243?logo=numpy&logoColor=white)
 ![SQLite](https://img.shields.io/badge/chunk%20store-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-R1%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R2%20of%20R12-blue)
 
 *Everything runs on your machine. The book and anything derived from it stay out of Git.*
 
@@ -57,8 +57,8 @@ The ingestion side (R0 and R1) turns the PDF into citable passages:
 |---|-----------|:------:|
 | R0 | Setup and corpus | ✅ |
 | R1 | Extraction, cleaning and chunking | ✅ |
-| R2 | Embeddings and vector search, by hand | ⏳ next |
-| R3 | Retrieval evaluation and closed-book baseline | ⏳ |
+| R2 | Embeddings and vector search, by hand | ✅ |
+| R3 | Retrieval evaluation and closed-book baseline | ⏳ next |
 | R4 | Tracing | ⏳ |
 | R5 | BM25, hybrid search and reranking | ⏳ |
 | R6 | Answers with verified citations | ⏳ |
@@ -102,6 +102,8 @@ Exercise chunks are 219 of the 574 (38%), so R3 will test searching with and wit
 
 **Known leftovers.** Dotted accents come out as periods (`Hà Nô.i`, `Mātrāvr.tta`); about 3 of the 48 kept hyphens are really split words (`re-lationships`); sub-headings inside a section become the first words of the next paragraph. None is expected to matter for retrieval.
 
+**Embeddings** (`nomic-embed-text`, 768 dimensions): 4,998 vectors are stored (3 chunk strategies × 3 text variants; identical texts share one vector). The model already returns unit-length vectors: their lengths range from 0.9999992 to 1.0000008. No retrieval scores exist yet, so which variant and strategy retrieve best is unproven until R3.
+
 **Content note.** The book assumes stacks, queues, priority queues, balanced search trees, hash tables and amortized analysis, and does not cover them. Questions about those topics are "not covered" tests for abstention, not retrieval tests.
 
 ---
@@ -133,7 +135,7 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **How embedding is called.** `ollama.embed` is a client call. It sends the text to the local Ollama server, which runs the model pulled with `ollama pull nomic-embed-text`.
 - **Cosine similarity** is the cosine of the angle between two vectors, so it compares *direction*, not size: 1 means the same direction (same meaning), 0 a right angle (unrelated), -1 opposite. Real embedding scores are not absolute, so only the ranking matters.
 - **The formula:** `cosine = (a · b) / (‖a‖ × ‖b‖)`. The dot product multiplies position by position and adds; the norm is the arrow's length. Dividing by both lengths removes size and keeps direction.
-- **Normalization** divides a vector by its own length, so the direction is unchanged and the length becomes 1. For example `[3, 4]` has length 5 and becomes `[0.6, 0.8]`. This is not min-max scaling. With unit-length vectors the denominator is 1, so a plain dot product gives the same answer and is cheaper. R2 will check whether this model already returns normalized vectors.
+- **Normalization** divides a vector by its own length, so the direction is unchanged and the length becomes 1. For example `[3, 4]` has length 5 and becomes `[0.6, 0.8]`. This is not min-max scaling. With unit-length vectors the denominator is 1, so a plain dot product gives the same answer and is cheaper. R2 checked this: yes, this model already returns unit-length vectors.
 - **Dependency injection in tests.** The embedder is passed in as a function, so tests use a fake and never need Ollama running.
 
 ### R1. Extraction, cleaning and chunking
@@ -170,6 +172,29 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Idempotent ingestion.** Each chunk stores a hash of its text and citation fields. Re-running compares hashes and applies only the difference, in one transaction. A second run reports 574 unchanged, and editing one chunk updates exactly that chunk. R2 will key vectors by the same hash so only changed chunks are embedded again.
 - **Locality of edits.** Chunk ids are positional (`3.7-002`), but because chunking works one section at a time, an edit can renumber chunks only inside its own section.
 
+### R2. Embeddings and vector search, by hand
+- **Added:**
+  - `rag/src/rag/vectors.py`: the indexing and search core. `embed_chunks` embeds every chunk once and stores the vector in SQLite under a hash of the model plus the exact text sent, so a re-run embeds only what changed. `VectorIndex` loads one strategy's vectors into a single matrix and finds the top-k by cosine similarity with one matrix multiply. It also defines the three text variants (`plain`, `prefix`, `prefix+breadcrumb`) that R3 will score.
+  - `rag/src/rag/search.py`: a command-line search. It embeds a question the same way the chunks were embedded and prints the top results with score, citation, breadcrumb and a snippet. Options pick the strategy and variant, and `--no-exercises` skips the exercise chunks.
+  - `rag/tests/test_vectors.py`: 21 tests with a fake embedder, covering variants, hashing, normalization, re-run behaviour, ranking, filtering and error cases (132 tests in total).
+- **Changed:**
+  - `rag/src/rag/embed.py`: `ollama_embed` now passes `truncate=False`, so a text longer than the model's context window raises an error. Before, Ollama would silently embed only the start of it, which would index a long, code-heavy chunk incompletely and nobody would notice.
+- **Major change:** every chunk now has a stored vector, and a question can be answered with the top-k most similar passages and their citations, using search written by hand.
+- **Why:** retrieval is the heart of RAG, and building it by hand shows exactly what a vector database does. The three text variants are built now so R3 can measure which one retrieves best instead of guessing.
+
+**Learning and concepts**
+- **A vector depends on the model and the exact text.** The same chunk with a different prefix or breadcrumb is a different vector. So vectors are keyed by a hash of (model, exact text embedded), not by the chunk id. Re-runs embed only what changed, identical texts are embedded once, and changing the model or a variant never reuses a wrong vector.
+- **Task prefixes.** `nomic-embed-text` was trained with `search_document: ` before passages and `search_query: ` before questions. Ollama does not add them, so we do. A query and a passage must be embedded by the same model, and whether the prefix helps is an R3 measurement.
+- **Unit vectors turn cosine into a dot product.** If every vector has length 1, the cosine formula's denominator is 1, so similarity is just `a · b`. Searching all chunks is then a single `matrix @ query`.
+- **The model already normalizes.** R0 left this open. The stored vectors show it: the lengths the model returned range from 0.9999992 to 1.0000008, so they are already unit length. We normalize anyway as a safeguard (another model might not), and a zero vector is guarded against division by zero.
+- **Exact vs approximate nearest-neighbour search.** Our search compares the question with every chunk, which is exact. With 574 chunks of 768 numbers (about 1.8 MB) it is instant. Approximate methods (such as HNSW graphs) skip most comparisons and trade a little accuracy for speed, which only matters at millions of vectors.
+- **Top-k without a full sort.** `argpartition` finds the k best scores without sorting everything, then only those k are sorted.
+- **Filtering before ranking.** Excluded kinds (such as exercises, 38% of the chunks) get a score of minus infinity, so they never appear and the result still has up to k items.
+- **Scores are not absolute.** A related pair scored 0.81 and an unrelated pair 0.39 in R0, so only the ranking is meaningful, never a fixed threshold.
+- **Embeddings match meaning, not exact terms.** That is their strength and their weakness: a search for an algorithm's name may rank by topic. R5 adds BM25 for exact terms.
+- **Never fail silently.** Truncation is switched off so over-long text is an error. A question embedded by a different model is rejected by its dimension. Searching before embedding says which command to run.
+- **A database is enough as a vector store here.** Vectors are stored as float32 bytes in SQLite next to the chunks, with the dimension and the model's own vector length recorded for checking.
+
 ---
 
 ## 🚀 Getting started
@@ -195,7 +220,9 @@ python -m rag.chunk --section 3.7      # print the chunks of one section
 python -m rag.ingest --strategy all    # build all three chunk sets into data/derived/chunks.sqlite
 python -m rag.show --random 5          # read stored chunks; also --id, --section, --grep
 python -m rag.embed                    # does the embedding model work?
-pytest                                 # 111 tests, no Ollama or real book needed
+python -m rag.vectors --strategy all --variant all   # embed every chunk (only what is missing)
+python -m rag.search "how does edit distance work" --k 5   # search the book by meaning
+pytest                                 # 132 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout
@@ -214,6 +241,8 @@ pytest                                 # 111 tests, no Ollama or real book neede
     │   ├── store.py            # SQLite chunk store with content hashes and idempotent sync
     │   ├── ingest.py           # the whole pipeline, safe to re-run
     │   ├── show.py             # inspector for the stored chunks
+    │   ├── vectors.py          # embeds chunks once, stores vectors, exact top-k search
+    │   ├── search.py           # ask the index a question from the command line
     │   └── embed.py            # local embeddings, cosine similarity and a smoke test
     ├── tests/                  # tiny generated books stand in for the real one
     ├── data/raw/               # the book (ignored by Git)
