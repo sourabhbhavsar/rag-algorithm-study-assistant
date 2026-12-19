@@ -24,7 +24,9 @@ REPLACEMENT_CHAR = "\ufffd"
 PRIVATE_USE = re.compile(r"[\ue000-\uf8ff]")
 # Some extractors cannot map a font's glyph to a character and print the glyph's internal NAME instead,
 # e.g. '/one.oldstyle./five.oldstyle' where the page says '15', or '/R.c2sc/E.c2sc' for a small-caps 'RE'.
-GLYPH_NAME = re.compile(r"/[A-Za-z]+(?:\.[A-Za-z0-9]+)+")
+# Only names with a font-variant suffix count (oldstyle digits, small caps, alternates). A looser pattern also
+# matched URLs like '/creativecommons.org', which are real text, not damage.
+GLYPH_NAME = re.compile(r"/[A-Za-z]+(?:\.(?:oldstyle|c2sc|sc[A-Za-z]*|Alt|\d+))+")
 # Typographic ligatures (fi, fl, ff, ...) arrive as ONE special character, so 'first' becomes 'ﬁrst' and no longer
 # matches a search for 'first'. Both extractors can do this; it must be undone before indexing.
 LIGATURES = re.compile("[\ufb00-\ufb06]")

@@ -48,6 +48,11 @@ def test_glyph_names_and_ligatures_are_detected():
     assert report["pages_with_ligatures"] == 1
 
 
+def test_urls_are_not_glyph_names():
+    # A real bug found on the book: '/creativecommons.org' and '/github.com' were reported as extraction damage.
+    assert quality_report(["see http://creativecommons.org/licenses and /github.com/jeffgerickson"])["pages_with_glyph_names"] == 0
+
+
 def test_ordinary_slashes_are_not_glyph_names():
     # Fractions, paths and complexity like n/2 or O(n/log n) must not be reported as extraction damage.
     assert quality_report(["T(n) = 2T(n/2) + n/log n and a/b/c paths"])["pages_with_glyph_names"] == 0

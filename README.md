@@ -7,8 +7,9 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Ollama](https://img.shields.io/badge/embeddings-Ollama%20%7C%20nomic--embed--text-black)
 ![NumPy](https://img.shields.io/badge/vectors-NumPy-013243?logo=numpy&logoColor=white)
+![SQLite](https://img.shields.io/badge/chunk%20store-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-R0%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R1%20of%20R12-blue)
 
 *Everything runs on your machine. The book and anything derived from it stay out of Git.*
 
@@ -41,13 +42,22 @@ A language model already knows a lot about algorithms, so a correct answer alone
                then rerank)            chapter/section cites)     present? claim supported?)
 ```
 
+The ingestion side (R0 and R1) turns the PDF into citable passages:
+
+```
+ PDF ─▶ extract ─▶ clean ─▶ structure ─▶ chunk ─▶ SQLite store
+        poppler    ligatures,  chapters,    3 strategies,   chunks + metadata
+        -layout    headers,    sections,    compared in R3  + content hash
+                   hyphens     pages
+```
+
 ## 🗺️ Progress
 
 | # | Milestone | Status |
 |---|-----------|:------:|
 | R0 | Setup and corpus | ✅ |
-| R1 | Extraction, cleaning and chunking | ⏳ next |
-| R2 | Embeddings and vector search, by hand | ⏳ |
+| R1 | Extraction, cleaning and chunking | ✅ |
+| R2 | Embeddings and vector search, by hand | ⏳ next |
 | R3 | Retrieval evaluation and closed-book baseline | ⏳ |
 | R4 | Tracing | ⏳ |
 | R5 | BM25, hybrid search and reranking | ⏳ |
@@ -65,16 +75,32 @@ A language model already knows a lot about algorithms, so a correct answer alone
 
 **Embedding smoke test** (`nomic-embed-text`, 768 dimensions): two sentences with the same meaning scored **0.81**; an unrelated sentence scored **0.39**. Unrelated text does not score near 0, so retrieval is judged by *ranking*, never by an absolute threshold.
 
-**Extraction probe** (pypdf, the first extractor tried):
+**Extractor comparison** (whole book, 15 phrases checked by eye in the PDF):
 
-| Check | Result |
-|-------|--------|
-| Pages with glyph-name artifacts (`/one.oldstyle` instead of `1`) | 460 of 472 |
-| Pages with ligatures (`ﬁrst` instead of `first`) | 444 of 472 |
-| Pages using math symbols | 318 of 472 |
-| Repeated headers found | none (the header text itself is glyph-name junk) |
+| Extractor | Pages with glyph-name junk | Pages with ligatures | Words broken at line ends | Phrases found (of 15) | Time |
+|---|---:|---:|---:|---:|---:|
+| pypdf | 460 | 444 | 181 | 7 | 9.1 s |
+| poppler (reading order) | 0 | 81 | 0 | 14 | 2.7 s |
+| **poppler `-layout`** | 0 | 81 | 43 | 14 | 2.7 s |
+| pymupdf | 0 | 444 | 182 | 12 | 1.1 s |
 
-Poppler's `pdftotext` gave clean text on the same page, so R1 starts with an extractor comparison instead of patching pypdf's output.
+Poppler `-layout` was chosen: reading-order mode flattens the pseudo-code's indentation, splits headings from their numbers, and silently glues real compounds (`stored-program` became `storedprogram`).
+
+**Cleaning** (136 ligatures replaced, 409 running headers removed, 443 printed page numbers captured, 136 split words rejoined, 48 real compounds kept): after cleaning, all 15 phrases are found and no ligatures or glyph names remain.
+
+**Structure** (bookmarks, table of contents and body headings cross-checked): 128 sections (13 chapter introductions, 102 numbered sections, 13 Exercises sections), 0 unresolved problems.
+
+**Chunking** (574 / 547 / 546 chunks; the first is the document-aware strategy):
+
+| Strategy | Chunks | Median words | Chunks crossing a section |
+|---|---:|---:|---:|
+| structure (document-aware) | 574 | 307 | **0** |
+| recursive (baseline) | 547 | 344 | 138 (25%) |
+| fixed window (baseline) | 546 | 350 | 138 (25%) |
+
+Exercise chunks are 219 of the 574 (38%), so R3 will test searching with and without them. Whether document-aware chunking actually retrieves better is **unproven until R3** scores all three on the same questions.
+
+**Known leftovers.** Dotted accents come out as periods (`Hà Nô.i`, `Mātrāvr.tta`); about 3 of the 48 kept hyphens are really split words (`re-lationships`); sub-headings inside a section become the first words of the next paragraph. None is expected to matter for retrieval.
 
 **Content note.** The book assumes stacks, queues, priority queues, balanced search trees, hash tables and amortized analysis, and does not cover them. Questions about those topics are "not covered" tests for abstention, not retrieval tests.
 
@@ -102,16 +128,39 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Normalization** divides a vector by its own length, so the direction is unchanged and the length becomes 1. For example `[3, 4]` has length 5 and becomes `[0.6, 0.8]`. This is not min-max scaling. With unit-length vectors the denominator is 1, so a plain dot product gives the same answer and is cheaper. R2 will check whether this model already returns normalized vectors.
 - **Dependency injection in tests.** The embedder is passed in as a function, so tests use a fake and never need Ollama running.
 
+### R1. Extraction, cleaning and chunking
+- **Added:** `rag/src/rag/extract.py`, `compare.py`, `clean.py`, `structure.py`, `chunk.py`, `store.py`, `ingest.py`, `show.py`, and tests for each (111 tests in total)
+- **Changed:** `probe.py` (glyph-name pattern narrowed so URLs are not counted as damage), `pyproject.toml` (optional `compare` extra for pymupdf)
+- **Major change:** the PDF becomes 574 citable chunks in a SQLite store, each with chapter, section, kind and printed pages, and ingestion is idempotent.
+- **Why:** retrieval can only find what the chunks contain and can only cite what their metadata says. Poor text, wrong boundaries or missing page numbers cap every later score, so this is built and checked before any search exists.
+
+**Learning and concepts**
+- **The extractor is a design choice, not a detail.** Four extractors differed enormously on the same PDF (7 to 14 of 15 known phrases found). Choosing by measured damage counts and a list of phrases verified by eye is a small version of eval-driven development.
+- **Layout mode keeps meaning that reading-order mode destroys:** indentation in pseudo-code, headings next to their numbers, and the difference between a split word and a real compound.
+- **Unicode normalization.** Ligatures (`ﬁ`) are one character, so a search for `first` misses `ﬁrst`. NFC composes accents; NFKC is too aggressive here (it would turn the advanced-section marker `ª` into the letter `a`), so we use NFC plus an explicit ligature map.
+- **Headers versus headings.** Running headers (`3.5. Warning: Greed is Stupid`, with a period after the number) look like section headings (`3.5    Warning: Greed is Stupid`). Mistaking one for the other would corrupt the structure. The period is the only difference.
+- **Printed page versus PDF page.** PDF page 44 is printed page 26. Citations must use the number a reader sees in the book, so both are kept.
+- **Heuristics need a second source to check them.** Section structure comes from three places that cross-check: bookmarks (chapters), the table of contents (which sections exist and their pages), and body headings (the exact line each starts on). A heading is accepted only if its number and title match the table of contents, which caught a heading with unusual spacing.
+- **Hyphenation is ambiguous.** A hyphen at a line end is either a split word (`recur-sion`) or a real compound (`stored-program`). We join only when the joined word occurs elsewhere in the book, or the left piece is not a word anywhere.
+- **Chunking decides what the retriever can find.** Too small and a passage loses its context; too large and several topics blur into one vector. There is no universal best size, so it is tuned against an eval.
+- **Chunking methods:** fixed-size (cuts anywhere), recursive (tries paragraph, then line, then space breaks; the common default, often good enough), format-aware (uses the format's own structure), document-aware (adds knowledge of one specific document), semantic (cuts where sentence similarity drops) and LLM-assisted (a model picks boundaries or writes context lines). **Overlap** repeats a little text between neighbours so an idea that straddles a boundary survives whole in one chunk.
+- **This project uses document-aware chunking** because the book has bookmarks, numbered headings and distinct pseudo-code. It is like a partition key: related text lives in one partition, and a chunk never crosses a section. The recursive and fixed strategies are built as baselines, and R3 measures what structure is worth.
+- **Units that must stay together:** pseudo-code with the paragraph that introduces it, a figure caption with its figure, a heading with the text after it, and an exercise with its parts. Over-splitting text is harmless; cutting inside code is not.
+- **Footnotes break sentences.** A footnote sits at the bottom of a page and interrupts a paragraph that continues on the next page. They are held back and placed after the finished paragraph.
+- **Breadcrumbs.** A header like `Dynamic Programming > 3.7 Edit Distance` can be prepended to a chunk's text before embedding so an ambiguous chunk carries its context. The stored text and citation stay plain. Whether this helps is an R3 experiment.
+- **Idempotent ingestion.** Each chunk stores a hash of its text and citation fields. Re-running compares hashes and applies only the difference, in one transaction. A second run reports 574 unchanged, and editing one chunk updates exactly that chunk. R2 will key vectors by the same hash so only changed chunks are embedded again.
+- **Locality of edits.** Chunk ids are positional (`3.7-002`), but because chunking works one section at a time, an edit can renumber chunks only inside its own section.
+
 ---
 
 ## 🚀 Getting started
 
-**Prerequisites:** Python 3.10+ and [Ollama](https://ollama.com).
+**Prerequisites:** Python 3.10+, [Ollama](https://ollama.com) and Poppler (`brew install poppler`, which provides `pdftotext`).
 
 ```bash
 cd rag
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"                # add ,compare to benchmark pymupdf too
 ollama pull nomic-embed-text
 
 # Download the book into data/raw/ (the file is not committed), then record it:
@@ -119,9 +168,15 @@ python -m rag.corpus register data/raw/Algorithms-JeffE.pdf \
     --url https://jeffe.cs.illinois.edu/teaching/algorithms/book/Algorithms-JeffE.pdf --licence "CC BY 4.0"
 python -m rag.corpus verify
 
-python -m rag.probe        # how clean is the extracted text?
-python -m rag.embed        # does the embedding model work?
-pytest                     # 23 tests, no Ollama or real book needed
+python -m rag.probe                    # how clean is the pypdf text? (the R0 probe)
+python -m rag.compare                  # score the four extractors
+python -m rag.clean --show 44 125      # before and after cleaning for those PDF pages
+python -m rag.structure                # chapters, sections, pages and validation problems
+python -m rag.chunk --section 3.7      # print the chunks of one section
+python -m rag.ingest --strategy all    # build all three chunk sets into data/derived/chunks.sqlite
+python -m rag.show --random 5          # read stored chunks; also --id, --section, --grep
+python -m rag.embed                    # does the embedding model work?
+pytest                                 # 111 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout
@@ -132,10 +187,19 @@ pytest                     # 23 tests, no Ollama or real book needed
     ├── src/rag/
     │   ├── corpus.py           # records the book's source, licence and SHA-256
     │   ├── probe.py            # page and chapter counts, glyph artifacts, ligatures, repeated headers
+    │   ├── extract.py          # four PDF extractors behind one interface
+    │   ├── compare.py          # scores the extractors on damage counts and known phrases
+    │   ├── clean.py            # ligatures, accents, headers, printed page numbers, margins, hyphens
+    │   ├── structure.py        # chapters and sections from bookmarks, table of contents and headings
+    │   ├── chunk.py            # document-aware, recursive and fixed-window chunkers
+    │   ├── store.py            # SQLite chunk store with content hashes and idempotent sync
+    │   ├── ingest.py           # the whole pipeline, safe to re-run
+    │   ├── show.py             # inspector for the stored chunks
     │   └── embed.py            # local embeddings, cosine similarity and a smoke test
-    ├── tests/                  # a tiny generated PDF stands in for the book
+    ├── tests/                  # tiny generated books stand in for the real one
     ├── data/raw/               # the book (ignored by Git)
-    └── data/SOURCE.json        # its manifest (committed)
+    ├── data/derived/           # the chunk store (ignored by Git)
+    └── data/SOURCE.json        # the book's manifest (committed)
 ```
 
 ## 🧭 Principles

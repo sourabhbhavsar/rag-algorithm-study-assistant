@@ -11,6 +11,8 @@ dependencies = ["pypdf>=5", "ollama", "numpy"]
 [project.optional-dependencies]
 # reportlab only builds the tiny PDF used by the tests, so the tests never need the real book.
 dev = ["pytest>=8", "reportlab"]
+# pymupdf is only used by `rag.compare` to benchmark a third extractor; the pipeline does not need it.
+compare = ["pymupdf"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
