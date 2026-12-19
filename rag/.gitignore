@@ -1,0 +1,20 @@
+# The book and anything derived from it stay out of Git (the licence may allow sharing,
+# but the raw file is large and the source note below records exactly where it came from).
+data/raw/*
+!data/raw/.gitkeep
+data/derived/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Local databases and caches
+*.db
+*.sqlite
+
+# Tooling
+.pytest_cache/
+*.egg-info/
+.DS_Store
