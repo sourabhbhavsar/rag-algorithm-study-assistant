@@ -1,6 +1,6 @@
 <div align="center">
 
-# 📚 Algorithm Study Assistant
+# 📚 Algorithm Study Assistant: RAG over a textbook
 
 **A local question-answering system over Jeff Erickson's free textbook *Algorithms*, with verified citations, built one measured step at a time.**
 
