@@ -4,7 +4,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Ollama](https://img.shields.io/badge/embeddings-Ollama%20%7C%20nomic--embed--text-black)
-![Status](https://img.shields.io/badge/progress-R2%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R3%20of%20R12-blue)
 
 A learner asks a question in plain language. The assistant finds the relevant passages in the book, answers using only
 those, cites chapter, section and page, and says "not covered in this book" when the book does not address the
@@ -43,7 +43,7 @@ The ingestion side (done in R0 and R1) turns the PDF into citable passages:
 | R0 | Setup and corpus | done |
 | R1 | Extraction, cleaning and chunking | done |
 | R2 | Embeddings and vector search, by hand | done |
-| R3 | Retrieval evaluation and closed-book baseline | next |
+| R3 | Retrieval evaluation (done) and closed-book baseline (next: needs a generating model) | in progress |
 | R4 | Tracing | |
 | R5 | BM25, hybrid search and reranking | |
 | R6 | Answers with verified citations | |
@@ -89,10 +89,41 @@ rejoined, 48 real compounds kept): after cleaning, all 15 phrases are found and 
 | recursive (baseline) | 547 | 344 | 138 (25%) |
 | fixed window (baseline) | 546 | 350 | 138 (25%) |
 
-Exercise chunks are 219 of the 574 (38%), so R3 will test searching with and without them. Whether document-aware
-chunking actually retrieves better is unproven until R3 scores all three on the same questions.
+Exercise chunks are 219 of the 574 (38%), and R3 tested searching with and without them (leaving them out helped). R3
+also scored all three strategies on the same questions: the document-aware one is not worse, and is kept for its
+citations (see below).
 
-**Embeddings** (`nomic-embed-text`, 768 dimensions): 4,998 vectors are stored (3 chunk strategies × 3 text variants; identical texts share one vector). The model already returns unit-length vectors: their lengths range from 0.9999992 to 1.0000008. No retrieval scores exist yet, so which variant and strategy retrieve best is unproven until R3.
+**Embeddings** (`nomic-embed-text`, 768 dimensions): 4,998 vectors are stored (3 chunk strategies × 3 text variants; identical texts share one vector). The model already returns unit-length vectors: their lengths range from 0.9999992 to 1.0000008. R3 scored them (next block).
+
+**Retrieval evaluation** (R3: 64 questions, 58 answerable and 6 not covered; a hit is a chunk from a gold section;
+18 indexes = 3 chunk strategies × 3 text variants × exercises in or out). The best rows, by MRR:
+
+| Index | Recall@1 | Recall@5 | Recall@10 | MRR |
+|---|---:|---:|---:|---:|
+| structure / prefix+breadcrumb / exercises out | 0.79 | 0.90 | 0.95 | 0.841 |
+| fixed / prefix+breadcrumb / exercises out | 0.79 | 0.88 | 0.95 | 0.840 |
+| structure / plain / exercises out | 0.78 | 0.93 | 0.97 | 0.834 |
+| recursive / prefix+breadcrumb / exercises out | 0.78 | 0.91 | 0.93 | 0.831 |
+| fixed / plain / exercises **in** (the weakest) | 0.60 | 0.88 | 0.90 | 0.716 |
+
+- **Leaving out the Exercises chunks helps in all 9 matched pairs** (MRR +0.026 to +0.064). It is the one effect that never flips.
+- **The breadcrumb helps the strategies that cross sections** (recursive 0.787 to 0.831, fixed 0.781 to 0.840 with exercises out) and barely moves the structure strategy (0.834 to 0.841), whose chunks already stay inside one section.
+- **The task prefix has no clear effect** (structure falls 0.834 to 0.819, the other two rise).
+- **The top rows are tied** (within 0.01 MRR; one question is worth about 1.7 points), so retrieval scores alone do not prove structure-aware chunking wins. It is kept for its citations: its chunks never cross a section.
+- **Where retrieval fails: the vocabulary gap.** Exact terms and definitions are near-perfect, but paraphrases that avoid the book's words miss: "order tasks when some must wait for others" never reaches 6.3 (Topological Sort) and ranks scheduling chunks instead. BM25 will not fix this (no shared words); reranking (R5) and query rewriting (R8) are aimed at it.
+- **A score threshold cannot separate "covered" from "not covered".** Best-score ranges overlap (covered 0.56 to 0.88, not covered 0.54 to 0.71), because the book uses heaps and search trees constantly without explaining them. Abstention needs the model to judge the passages (R6).
+
+**Grounded answers** (`llama3.1:8b`, default setup: structure chunks, plain text, top 5 passages; 64 questions, scored by code with no judge model):
+
+| Case | Result |
+|---|---|
+| Not-covered questions that abstained | 5 of 6 (83%) |
+| Answerable questions that wrongly abstained | 4 of 58 |
+| Gold section retrieved (54 questions): answer cited a gold section | 48 of 54 (89%), and 3 abstained |
+| Gold section missed (4 questions): confident answer anyway ("grounded but wrong") | 3 of 4 |
+| Citations | 55 answers, 1 without a citation, 0 with an invalid citation number |
+
+The closed-book baseline (the same questions with no passages) is built into `generate.py` and `ask.py` but not scored yet, so how much the model already knows is still unmeasured. Whether the cited passage really supports the claim is not checked until R6.
 
 **Content note.** The book assumes stacks, queues, priority queues, balanced search trees, hash tables and amortized
 analysis, and does not cover them. Questions about those topics are "not covered" tests for abstention, not retrieval tests.
@@ -193,6 +224,35 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Never fail silently.** Truncation is switched off so over-long text is an error. A question embedded by a different model is rejected by its dimension. Searching before embedding says which command to run.
 - **A database is enough as a vector store here.** Vectors are stored as float32 bytes in SQLite next to the chunks, with the dimension and the model's own vector length recorded for checking.
 
+### R3. Retrieval evaluation and closed-book baseline *(in progress)*
+- **Added:**
+  - `eval/questions.jsonl`: the 64 labelled questions (paraphrase 16, steps 11, multi-section 9, why 7, definition 6, not covered 6, exact term 4, runtime 3, vague 2). Each answerable question names its gold section(s) and one evidence word that must appear in them, and each not-covered question lists words that must appear nowhere in the book.
+  - `src/rag/evalset.py`: loads the questions and validates the labels against the book (the evidence word is really in a gold section, the "absent" words are really absent), so a wrong label cannot quietly distort the scores.
+  - `src/rag/evaluate.py`: scores retrieval for 18 indexes (3 chunk strategies × 3 text variants × exercises in or out) with recall@k and MRR. A chunk is a hit when the section it starts in, or any section it overlaps, is a gold section, which is fair to the baselines. For not-covered questions it records the best score. `--save` writes the numbers to `eval/results/r3.json`.
+  - `src/rag/generate.py`: two ways to answer the same question. Grounded puts the top passages in the prompt as `[1]`, `[2]`, and requires the answer to cite them and say NOT COVERED when they do not answer. Closed-book sends no passages at all. The chat model is passed in as a function (a real one runs at temperature 0), so tests use a fake.
+  - `src/rag/answer_eval.py`: scores grounded answers using only what code can check: did it abstain, how many passages it cited and whether any cited number was never in the prompt, whether retrieval put a gold section in the prompt, and whether a cited passage is from a gold section. Answer text stays in `data/derived/` (ignored by Git).
+  - `src/rag/ask.py`: ask the book a question from the command line, with `--closed-book` to skip retrieval and `--show-prompt` to print exactly what the model is sent.
+  - `tests/test_evalset.py`, `test_evaluate.py`, `test_generate.py`, `test_answer_eval.py`: 22 new tests (156 in total), all on fake models and tiny data.
+  - `eval/results/r3.json`, `answers.json`: the saved scores. They hold numbers and question ids only, no book text.
+- **Changed:** no existing code. The evaluation reuses the vectors and search from R2 as they were.
+- **Major change:** retrieval now has a score. 18 index setups were compared on the same 64 questions, and a first grounded-answer pass shows how the model behaves when it is given passages.
+- **Why:** every later change (BM25, hybrid, reranking, verified citations) is only worth keeping if a number improves, so the measuring stick has to exist first. Retrieval is measured separately from generation so a bad answer can be traced to the step that caused it.
+
+**Learning and concepts**
+- **Measure retrieval separately from generation.** If an answer is wrong, you need to know whether the right passage was never found (a retrieval failure) or was found and misused (a generation failure). Recall and MRR look only at what was retrieved.
+- **Gold labels.** Each question is labelled with the section(s) that answer it, made by hand and then validated against the book. A label error lowers every score without anyone noticing, so the labels are checked by code.
+- **recall@k** is the share of questions where a gold chunk appears in the top k. **MRR** (mean reciprocal rank) averages 1/rank of the first gold chunk (rank 1 gives 1, rank 4 gives 0.25, not found gives 0), so it rewards putting the right passage first. With 58 answerable questions one question is worth about 1.7 points.
+- **A fair hit rule.** The baselines cut across sections, so a chunk counts if it starts in or overlaps a gold section. Without that, the baselines would be penalized for the way they chunk instead of for what they contain.
+- **Compare in matched pairs.** Changing one thing while holding the rest fixed isolates its effect. That is how leaving out the exercises showed up as helpful in all 9 pairs, while the task prefix had no consistent effect.
+- **Do not over-read small differences.** The top rows differ by under 0.01 MRR, which is less than one question. The scores do not prove structure-aware chunking is better, only that it is not worse. It is kept for its citations.
+- **Question types matter.** Exact terms and definitions are near-perfect, while paraphrases that avoid the book's words fail. This is the **vocabulary gap**: embeddings match meaning, but a question like "order tasks when some must wait for others" never reaches Topological Sort. Plain keyword search cannot fix it (no shared words), which is why reranking (R5) and query rewriting (R8) are planned.
+- **Scores cannot decide "covered or not".** Best-score ranges overlap (covered 0.56 to 0.88, not covered 0.54 to 0.71), so a threshold fails. Abstaining needs the model to read the passages and judge them.
+- **Grounded but wrong.** When retrieval misses the right section, the model may still answer confidently from the wrong passages and cite them. Checking only that a citation exists would miss this, which is why R6 verifies that the cited text supports the claim.
+- **Check what code can check.** Citation numbers that were never in the prompt, an answer with no citation, and abstention are all checkable without a judge model. A cited gold section is only a proxy for a correct answer, and the README says so.
+- **Closed-book baseline.** Asking the same questions with no passages shows how much the model already knows, so retrieval is credited only for what it adds. The mode exists, and scoring it is the remaining R3 step.
+- **Dependency injection again.** The chat model is a function argument, so tests run with a fake and never need Ollama. Temperature 0 keeps runs repeatable.
+- **Keep the book out of Git.** Saved results contain scores and ids only, and answer text is written to an ignored folder.
+
 ---
 
 ## Getting started
@@ -219,6 +279,10 @@ python -m rag.show --random 5          # read stored chunks; also --id, --sectio
 python -m rag.embed                    # does the embedding model work?
 python -m rag.vectors --strategy all --variant all   # embed every chunk (only what is missing)
 python -m rag.search "how does edit distance work" --k 5   # search the book by meaning
+python -m rag.evalset                  # check the 64 question labels against the book
+python -m rag.evaluate --save          # recall@k and MRR for all 18 indexes
+python -m rag.ask "how does edit distance work"   # answer from the book; add --closed-book to skip retrieval
+python -m rag.answer_eval --save       # score the grounded answers (needs a chat model such as llama3.1:8b)
 pytest
 ```
 
@@ -239,6 +303,11 @@ rag/
     show.py       inspector for the stored chunks
     vectors.py    embeds chunks once, stores vectors, exact top-k search
     search.py     ask the index a question from the command line
+    evalset.py    loads the 64 questions and validates their labels
+    evaluate.py   recall@k and MRR for every chunking strategy and text variant
+    generate.py   grounded and closed-book answers, and reading the citations back
+    answer_eval.py scores grounded answers with checks that code can do
+    ask.py        ask the book a question from the command line
     embed.py      local embeddings, cosine similarity and a smoke test
   tests/          pytest; tiny generated books stand in for the real one
   data/raw/       the book (ignored by Git)

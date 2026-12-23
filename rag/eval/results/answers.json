@@ -1,0 +1,676 @@
+{
+ "llm": "llama3.1:8b",
+ "strategy": "structure",
+ "variant": "plain",
+ "k": 5,
+ "summary": {
+  "questions": 64,
+  "not_covered": {
+   "n": 6,
+   "abstained": 5,
+   "abstain_rate": 0.8333333333333334
+  },
+  "answerable": {
+   "n": 58,
+   "wrongly_abstained": 4
+  },
+  "gold_retrieved": {
+   "n": 54,
+   "abstained": 3,
+   "cited_gold": 48,
+   "cited_gold_rate": 0.8888888888888888
+  },
+  "gold_missed": {
+   "n": 4,
+   "confident_answers": 3,
+   "abstained": 1
+  },
+  "citations": {
+   "answers_without_citation": 1,
+   "answers_with_invalid_citation": 0,
+   "answers": 55
+  }
+ },
+ "per_question": [
+  {
+   "id": "q01",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q02",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q03",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q04",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q05",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q06",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q07",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q08",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q09",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q10",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q11",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q12",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q13",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q14",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q15",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q16",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q17",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q18",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q19",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q20",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q21",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q22",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q23",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q24",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q25",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 4,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q26",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 5,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q27",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q28",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q29",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q30",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q31",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q32",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q33",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q34",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q35",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q36",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q37",
+   "type": "vague",
+   "covered": true,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q38",
+   "type": "vague",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q39",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q40",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q41",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q42",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q43",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q44",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q45",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q46",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q47",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q48",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q49",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q50",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q51",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q52",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q53",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q54",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q55",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q56",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q57",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q58",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q59",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q60",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q61",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q62",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q63",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 4,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q64",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  }
+ ]
+}

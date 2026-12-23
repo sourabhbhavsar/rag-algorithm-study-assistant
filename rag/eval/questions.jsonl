@@ -1,0 +1,64 @@
+{"id": "q01", "type": "definition", "question": "What is an algorithm?", "gold": ["0.1"], "evidence": "algorithm"}
+{"id": "q02", "type": "definition", "question": "What is a topological ordering of a directed graph?", "gold": ["6.3"], "evidence": "topological"}
+{"id": "q03", "type": "definition", "question": "What is a strongly connected component?", "gold": ["6.5"], "evidence": "strongly connected"}
+{"id": "q04", "type": "definition", "question": "What does it mean for a problem to be NP-hard?", "gold": ["12.3"], "evidence": "NP-hard"}
+{"id": "q05", "type": "definition", "question": "What is a minimum cut in a flow network?", "gold": ["10.2"], "evidence": "cut"}
+{"id": "q06", "type": "definition", "question": "What is a reduction between two problems?", "gold": ["1.1"], "evidence": "reduction"}
+{"id": "q07", "type": "steps", "question": "How does mergesort work?", "gold": ["1.4"], "evidence": "merge"}
+{"id": "q08", "type": "steps", "question": "How does the partition step of quicksort work?", "gold": ["1.5"], "evidence": "pivot"}
+{"id": "q09", "type": "steps", "question": "How does Kruskal's algorithm choose edges for a spanning tree?", "gold": ["7.5"], "evidence": "Kruskal"}
+{"id": "q10", "type": "steps", "question": "How does Dijkstra's algorithm compute shortest paths?", "gold": ["8.6"], "evidence": "Dijkstra"}
+{"id": "q11", "type": "steps", "question": "How does the Bellman-Ford algorithm work?", "gold": ["8.7"], "evidence": "Bellman"}
+{"id": "q12", "type": "steps", "question": "How does the Floyd-Warshall algorithm compute all-pairs shortest paths?", "gold": ["9.8"], "evidence": "Floyd"}
+{"id": "q13", "type": "steps", "question": "How does the Ford-Fulkerson augmenting path algorithm find a maximum flow?", "gold": ["10.4"], "evidence": "augmenting"}
+{"id": "q14", "type": "steps", "question": "How do you build a Huffman code?", "gold": ["4.4"], "evidence": "Huffman"}
+{"id": "q15", "type": "steps", "question": "How does the Gale-Shapley algorithm find a stable matching?", "gold": ["4.5"], "evidence": "stable"}
+{"id": "q16", "type": "steps", "question": "How does Boruvka's algorithm grow a minimum spanning tree?", "gold": ["7.3"], "evidence": "Bor"}
+{"id": "q17", "type": "steps", "question": "How is edit distance computed with dynamic programming?", "gold": ["3.7"], "evidence": "edit distance"}
+{"id": "q18", "type": "runtime", "question": "What is the worst-case running time of quicksort?", "gold": ["1.5", "1.7"], "evidence": "quicksort", "note": "1.7 added: it restates the worst-case quicksort recurrence (decided with the user)"}
+{"id": "q19", "type": "runtime", "question": "What is the running time of the linear-time selection algorithm and why is it linear?", "gold": ["1.8"], "evidence": "median"}
+{"id": "q20", "type": "runtime", "question": "How long does Bellman-Ford take on a graph with V vertices and E edges?", "gold": ["8.7"], "evidence": "O(V E)"}
+{"id": "q21", "type": "paraphrase", "question": "When does a greedy strategy give the wrong answer?", "gold": ["3.5"], "evidence": "greedy"}
+{"id": "q22", "type": "paraphrase", "question": "Why does Dijkstra's algorithm break when some edges have negative weight?", "gold": ["8.2", "8.6"], "evidence": "negative"}
+{"id": "q23", "type": "paraphrase", "question": "How can I split a string with no spaces into valid words?", "gold": ["2.5", "3.3"], "evidence": "words"}
+{"id": "q24", "type": "paraphrase", "question": "How do I place queens on a chessboard so that no two attack each other?", "gold": ["2.1"], "evidence": "queens"}
+{"id": "q25", "type": "paraphrase", "question": "How do I choose the largest set of classes that do not overlap in time?", "gold": ["4.2"], "evidence": "class"}
+{"id": "q26", "type": "paraphrase", "question": "How do I find the longest increasing subsequence of a sequence of numbers?", "gold": ["2.6", "2.7", "3.6"], "evidence": "increasing subsequence"}
+{"id": "q27", "type": "exact_term", "question": "Tower of Hanoi", "gold": ["1.3"], "evidence": "Hanoi"}
+{"id": "q28", "type": "exact_term", "question": "Johnson's algorithm reweighting", "gold": ["9.3", "9.4"], "evidence": "Johnson"}
+{"id": "q29", "type": "exact_term", "question": "3Sat", "gold": ["12.6"], "evidence": "3Sat"}
+{"id": "q30", "type": "exact_term", "question": "flood fill", "gold": ["5.7"], "evidence": "flood"}
+{"id": "q31", "type": "multi_section", "question": "What is the difference between memoization and dynamic programming?", "gold": ["3.1", "6.4"], "evidence": "memoiz"}
+{"id": "q32", "type": "multi_section", "question": "How is dynamic programming related to backtracking?", "gold": ["2.4", "3.4"], "evidence": "recurrence"}
+{"id": "q33", "type": "multi_section", "question": "How does the maximum flow problem solve bipartite matching?", "gold": ["11.3"], "evidence": "matching"}
+{"id": "q34", "type": "multi_section", "question": "How are breadth-first search and depth-first search special cases of whatever-first search?", "gold": ["5.5", "5.6", "8.4"], "evidence": "breadth", "note": "5.6 added after reading the answer: 5.6-001 says a stack bag gives DFS and a queue bag gives BFS"}
+{"id": "q35", "type": "multi_section", "question": "What do Dijkstra and Bellman-Ford have in common as shortest path algorithms?", "gold": ["8.3", "8.6", "8.7"], "evidence": "relax"}
+{"id": "q36", "type": "multi_section", "question": "How do you prove that Hamiltonian cycle is NP-hard?", "gold": ["12.11"], "evidence": "Hamiltonian"}
+{"id": "q37", "type": "vague", "question": "What is the best way to find a route through a network?", "gold": ["8.1", "8.3", "8.6"], "evidence": "shortest"}
+{"id": "q38", "type": "vague", "question": "How do I solve a problem by breaking it into smaller copies of itself?", "gold": ["1.1", "1.2", "1.6"], "evidence": "recursion"}
+{"id": "q39", "type": "not_covered", "question": "How does a hash table handle collisions?", "gold": [], "absent": ["open addressing", "separate chaining", "load factor"]}
+{"id": "q40", "type": "not_covered", "question": "How does a binary heap implement a priority queue?", "gold": [], "absent": ["heapify", "sift", "bubble up"], "note": "binary heaps are only used as a black box (0.6, 4.4, 7.4); never explained"}
+{"id": "q41", "type": "not_covered", "question": "How does a red-black tree rebalance after an insertion?", "gold": [], "absent": ["double rotation", "left rotation"], "note": "red-black and AVL trees appear only in exercises (2.x) and a passing mention (1.x)"}
+{"id": "q42", "type": "not_covered", "question": "How does the simplex method solve a linear program?", "gold": [], "absent": ["simplex tableau", "basic feasible"], "note": "simplex is mentioned once, historically, in 8.3"}
+{"id": "q43", "type": "not_covered", "question": "How does the Knuth-Morris-Pratt algorithm search for a substring?", "gold": [], "absent": ["Knuth-Morris", "Rabin-Karp"]}
+{"id": "q44", "type": "not_covered", "question": "What is a Bloom filter and how does it work?", "gold": [], "absent": ["Bloom filter"]}
+{"id": "q45", "type": "why", "question": "Why does splitting a list in half and recursing on each half give n log n time?", "gold": ["1.4", "1.7"], "evidence": "log"}
+{"id": "q46", "type": "why", "question": "Why does always taking the biggest coin not always give the fewest coins?", "gold": ["3.5"], "evidence": "greedy", "note": "the book shows greedy failing on other problems in 3.5; coins appear only in exercises"}
+{"id": "q47", "type": "paraphrase", "question": "How can I stop a recursive function from solving the same subproblem again and again?", "gold": ["3.1", "3.4", "6.4"], "evidence": "memoiz", "note": "3.4 added after reading retrieved passages: 'recursion without repetition' answers it directly"}
+{"id": "q48", "type": "paraphrase", "question": "In what order should I serve jobs on one machine so the average waiting time is smallest?", "gold": ["4.1"], "evidence": "tape"}
+{"id": "q49", "type": "why", "question": "Why does Dijkstra's algorithm need a priority queue instead of a plain queue?", "gold": ["8.6"], "evidence": "priority queue"}
+{"id": "q50", "type": "paraphrase", "question": "How can I tell whether a directed graph contains a loop?", "gold": ["6.2"], "evidence": "cycle"}
+{"id": "q51", "type": "paraphrase", "question": "In what order should tasks be done when some tasks must wait for others?", "gold": ["6.3"], "evidence": "ordering"}
+{"id": "q52", "type": "paraphrase", "question": "How do I connect all the computers in an office with the least total cable?", "gold": ["7.2", "7.3", "7.4", "7.5"], "evidence": "spanning"}
+{"id": "q53", "type": "paraphrase", "question": "How do I get the cheapest route between every pair of cities?", "gold": ["9.1", "9.2", "9.4", "9.8"], "evidence": "shortest path"}
+{"id": "q54", "type": "paraphrase", "question": "How much water can I push from a source to a drain through pipes with limited capacity?", "gold": ["10.1", "10.4"], "evidence": "capacity"}
+{"id": "q55", "type": "why", "question": "Why do people believe some problems cannot be solved quickly?", "gold": ["12.2", "12.3"], "evidence": "NP"}
+{"id": "q56", "type": "multi_section", "question": "How do you show a new problem is hard by comparing it to a problem already known to be hard?", "gold": ["12.5", "12.8"], "evidence": "reduc"}
+{"id": "q57", "type": "paraphrase", "question": "Is there a fast way to find the middle value of an unsorted list without sorting it?", "gold": ["1.8"], "evidence": "median"}
+{"id": "q58", "type": "paraphrase", "question": "How can I multiply two huge numbers faster than the method taught in school?", "gold": ["0.2", "1.9"], "evidence": "multipl"}
+{"id": "q59", "type": "why", "question": "Why is the obvious recursive way to compute Fibonacci numbers so slow?", "gold": ["3.1"], "evidence": "Fibonacci"}
+{"id": "q60", "type": "why", "question": "Why does a greedy method work for scheduling classes but fail on other optimization problems?", "gold": ["4.2", "4.3", "3.5"], "evidence": "greedy"}
+{"id": "q61", "type": "multi_section", "question": "What does the max-flow min-cut theorem say, and how does it help with matching?", "gold": ["10.3", "11.3"], "evidence": "cut"}
+{"id": "q62", "type": "why", "question": "Why do Kruskal's and Jarnik's algorithms both find a minimum spanning tree even though they choose edges differently?", "gold": ["7.2", "7.4", "7.5"], "evidence": "safe"}
+{"id": "q63", "type": "multi_section", "question": "How can shortest paths still be found when some edges are negative, and when is it impossible?", "gold": ["8.2", "8.7"], "evidence": "negative"}
+{"id": "q64", "type": "paraphrase", "question": "Which vertices can be reached from a given starting vertex?", "gold": ["5.5"], "evidence": "reach"}
