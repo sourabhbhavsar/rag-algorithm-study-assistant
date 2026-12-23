@@ -2,9 +2,12 @@
 
 Usage:
     python -m rag.ask "how does edit distance work"
-    python -m rag.ask "how does a hash table handle collisions"        # should say NOT COVERED
-    python -m rag.ask "how does edit distance work" --closed-book      # no book, model memory only
-    python -m rag.ask "..." --show-prompt                              # print exactly what the model is sent
+    python -m rag.ask "how does edit distance work" --setup vector      # a named setup from eval/setups.json
+    python -m rag.ask "how does edit distance work" --closed-book       # no book: the model answers from memory
+    python -m rag.ask "..." --show-prompt                               # print exactly what the model is sent
+
+Everything about the pipeline (chunking, embeddings, reranker, how many passages, which model answers) comes from
+the setup, so what you ask here is what `rag.evaluate` and `rag.answer_eval` measured.
 """
 from __future__ import annotations
 
@@ -12,55 +15,46 @@ import argparse
 import sys
 from functools import partial
 
-from rag.chunk import STRATEGIES
-from rag.embed import DEFAULT_MODEL, ollama_embed
-from rag.generate import DEFAULT_LLM, OllamaChat, grounded_messages
+from rag.embed import ollama_embed
+from rag.generate import OllamaChat, grounded_messages
 from rag.pipeline import answer_question, answer_without_book
+from rag.retrieval import build_retriever
 from rag.search import snippet
-from rag.store import DEFAULT_DB, load_chunks, open_db
+from rag.setups import get_setup
+from rag.store import open_db
 from rag.tracing import DEFAULT_TRACES, NULL_TRACER, Tracer
-from rag.vectors import VARIANTS, EmbedConfig, VectorIndex
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Answer a question from the book, with citations.")
     ap.add_argument("question")
+    ap.add_argument("--setup", help="a name from eval/setups.json (default: the file's default)")
     ap.add_argument("--closed-book", action="store_true", help="no retrieval: the model answers from memory")
-    ap.add_argument("--k", type=int, default=5)
-    ap.add_argument("--strategy", choices=list(STRATEGIES), default="structure")
-    ap.add_argument("--variant", choices=list(VARIANTS), default="plain")
-    ap.add_argument("--with-exercises", action="store_true", help="also search the Exercises chunks")
     ap.add_argument("--show-prompt", action="store_true")
     ap.add_argument("--no-trace", action="store_true", help="do not record this request")
-    ap.add_argument("--traces", default=str(DEFAULT_TRACES), help="where traces are appended")
-    ap.add_argument("--db", default=str(DEFAULT_DB))
-    ap.add_argument("--model", default=DEFAULT_MODEL, help="embedding model")
-    ap.add_argument("--llm", default=DEFAULT_LLM, help="generating model")
     args = ap.parse_args(argv)
 
-    chat = OllamaChat(model=args.llm)
-    tracer = NULL_TRACER if args.no_trace else Tracer(args.traces)
+    setup = None
     try:
+        setup = get_setup(args.setup)
+        chat = OllamaChat(model=setup.llm)
+        tracer = NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES)
         if args.closed_book:
-            answer = answer_without_book(args.question, chat, tracer, tags={"source": "ask"})
+            answer = answer_without_book(args.question, chat, tracer, tags={"source": "ask", "setup": setup.name})
         else:
-            con = open_db(args.db)
-            config = EmbedConfig(**{**VARIANTS[args.variant].__dict__, "model": args.model})
-            index = VectorIndex.load(con, load_chunks(con, args.strategy), config)
-            answer = answer_question(args.question, index, partial(ollama_embed, model=args.model), chat, tracer,
-                                     k=args.k, kinds=None if args.with_exercises else {"section", "intro"},
-                                     tags={"source": "ask", "strategy": args.strategy})
+            retriever = build_retriever(setup, open_db(), partial(ollama_embed, model=setup.embedding_model))
+            answer = answer_question(args.question, retriever, chat, tracer, tags={"source": "ask"})
             if args.show_prompt:
                 for m in grounded_messages(args.question, answer.hits):
                     print(f"--- {m['role']} ---\n{m['content']}\n")
-    except LookupError as exc:
+    except (LookupError, RuntimeError, ValueError) as exc:
         print(exc)
         return 1
     except Exception as exc:
-        print(f"ERROR: {exc}\nIs Ollama running, and was `ollama pull {args.llm}` done?")
+        print(f"ERROR: {exc}\nIs Ollama running, and was `ollama pull {setup.llm if setup else '<model>'}` done?")
         return 1
 
-    print(f"[{answer.mode}] {args.question}\n\n{answer.text}\n")
+    print(f"[{answer.mode}, setup {setup.name}] {args.question}\n\n{answer.text}\n")
     if answer.mode == "grounded":
         if answer.abstained:
             print("The model said the passages do not cover this question.")

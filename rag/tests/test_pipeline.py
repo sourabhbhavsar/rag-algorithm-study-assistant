@@ -2,6 +2,8 @@ import numpy as np
 
 from rag.chunk import Chunk
 from rag.pipeline import answer_question, answer_without_book
+from rag.retrieval import Retriever
+from rag.setups import Setup
 from rag.tracing import Tracer, read_traces
 from rag.vectors import EmbedConfig, VectorIndex
 
@@ -12,10 +14,10 @@ def chunk(cid, section, kind="section"):
                  words=2, touches=[section])
 
 
-def make_index():
+def make_retriever(k=2, **fields):
     chunks = [chunk("a-001", "1.1"), chunk("b-001", "2.1"), chunk("x-001", "2.x", kind="exercises")]
-    matrix = np.array([[1, 0], [0, 1], [0, 1]], dtype=np.float32)
-    return VectorIndex(chunks, matrix, EmbedConfig("plain", "m"))
+    index = VectorIndex(chunks, np.array([[1, 0], [0, 1], [0, 1]], dtype=np.float32), EmbedConfig("plain", "m"))
+    return Retriever(Setup(name="test-setup", k=k, **fields), index, lambda texts: [[1.0, 0.0]])
 
 
 class FakeChat:
@@ -27,29 +29,46 @@ class FakeChat:
         return self.reply
 
 
-def test_a_grounded_request_leaves_the_five_steps_in_order(tmp_path):
+def spans_of(trace):
+    return {s["name"]: s for s in trace["spans"]}
+
+
+def test_a_grounded_request_leaves_the_steps_in_order_and_nests_the_embedding(tmp_path):
     tracer = Tracer(tmp_path / "t.jsonl")
-    answer = answer_question("find a", make_index(), lambda texts: [[1.0, 0.0]], FakeChat("It is here [1]."), tracer,
-                             k=2, kinds={"section", "intro"}, tags={"question_id": "q01"})
+    answer = answer_question("find a", make_retriever(), FakeChat("It is here [1]."), tracer,
+                             tags={"question_id": "q01"})
     trace = read_traces(tmp_path / "t.jsonl")[0]
-    assert [s["name"] for s in trace["spans"]] == ["embed_query", "retrieve", "build_prompt", "generate", "verify"]
+    assert [s["name"] for s in trace["spans"]] == ["retrieve", "embed_query", "build_prompt", "generate", "verify"]
+    spans = spans_of(trace)
+    assert spans["embed_query"]["parent_id"] == spans["retrieve"]["span_id"]
     assert trace["tags"]["question_id"] == "q01" and trace["tags"]["mode"] == "grounded"
-    spans = {s["name"]: s["attributes"] for s in trace["spans"]}
-    assert spans["retrieve"]["chunk_ids"] == ["a-001", "b-001"]        # the exercises chunk was filtered out
-    assert len(spans["retrieve"]["content_hashes"][0]) == 12
-    assert spans["build_prompt"]["messages"][0]["role"] == "system"
-    assert spans["generate"]["output"] == "It is here [1]." and spans["generate"]["prompt_tokens"] == 12
-    assert spans["verify"]["cited"] == [1] and spans["verify"]["cited_chunks"] == ["a-001"]
+    assert spans["retrieve"]["attributes"]["chunk_ids"] == ["a-001", "b-001"]      # exercises are excluded by default
+    assert len(spans["retrieve"]["attributes"]["content_hashes"][0]) == 12
+    assert spans["build_prompt"]["attributes"]["messages"][0]["role"] == "system"
+    assert spans["generate"]["attributes"]["output"] == "It is here [1]."
+    assert spans["generate"]["attributes"]["prompt_tokens"] == 12
+    assert spans["verify"]["attributes"]["cited"] == [1] and spans["verify"]["attributes"]["cited_chunks"] == ["a-001"]
     assert answer.cited == [1]
+
+
+def test_the_trace_records_the_setup_that_produced_it(tmp_path):
+    tracer = Tracer(tmp_path / "t.jsonl")
+    answer_question("q", make_retriever(k=1, pool=7), FakeChat("ok [1]"), tracer)
+    tags = read_traces(tmp_path / "t.jsonl")[0]["tags"]
+    assert tags["setup"] == "test-setup"
+    assert tags["setup_config"]["pool"] == 7 and tags["setup_config"]["k"] == 1       # replayable from the trace alone
+
+
+def test_the_setups_k_decides_how_many_passages_the_model_gets(tmp_path):
+    answer = answer_question("q", make_retriever(k=1), FakeChat("ok [1]"))
+    assert len(answer.hits) == 1
 
 
 def test_verify_step_records_abstention_and_invented_citations(tmp_path):
     tracer = Tracer(tmp_path / "t.jsonl")
-    embed = lambda texts: [[1.0, 0.0]]
-    answer_question("q", make_index(), embed, FakeChat("NOT COVERED"), tracer, k=2)
-    answer_question("q", make_index(), embed, FakeChat("Made up [9]."), tracer, k=2)
-    first, second = (next(s for s in t["spans"] if s["name"] == "verify")["attributes"]
-                     for t in read_traces(tmp_path / "t.jsonl"))
+    answer_question("q", make_retriever(), FakeChat("NOT COVERED"), tracer)
+    answer_question("q", make_retriever(), FakeChat("Made up [9]."), tracer)
+    first, second = (spans_of(t)["verify"]["attributes"] for t in read_traces(tmp_path / "t.jsonl"))
     assert first["abstained"] is True
     assert second["invalid_citations"] == [9]
 
@@ -63,5 +82,5 @@ def test_the_closed_book_path_has_no_retrieval_spans(tmp_path):
 
 
 def test_untraced_use_needs_no_tracer():
-    answer = answer_question("q", make_index(), lambda texts: [[0.0, 1.0]], lambda messages: "ok [1]", k=1)
-    assert answer.text == "ok [1]"                                    # a plain function without last_stats works too
+    answer = answer_question("q", make_retriever(k=1), lambda messages: "ok [1]")      # a plain function, no last_stats
+    assert answer.text == "ok [1]"

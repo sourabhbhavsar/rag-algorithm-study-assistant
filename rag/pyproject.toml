@@ -13,6 +13,8 @@ dependencies = ["pypdf>=5", "ollama", "numpy"]
 dev = ["pytest>=8", "reportlab"]
 # pymupdf is only used by `rag.compare` to benchmark a third extractor; the pipeline does not need it.
 compare = ["pymupdf"]
+# The reranker: a small cross-encoder model run locally. Pulls in PyTorch, so it is optional.
+rerank = ["sentence-transformers"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

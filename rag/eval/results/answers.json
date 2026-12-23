@@ -17,8 +17,8 @@
   "gold_retrieved": {
    "n": 54,
    "abstained": 3,
-   "cited_gold": 48,
-   "cited_gold_rate": 0.8888888888888888
+   "cited_gold": 49,
+   "cited_gold_rate": 0.9074074074074074
   },
   "gold_missed": {
    "n": 4,
@@ -370,7 +370,7 @@
    "cited": 1,
    "invalid": 0,
    "retrieved_gold": true,
-   "cited_gold": false
+   "cited_gold": true
   },
   {
    "id": "q35",

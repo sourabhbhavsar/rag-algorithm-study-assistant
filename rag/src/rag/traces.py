@@ -19,8 +19,9 @@ from pathlib import Path
 
 from rag.tracing import DEFAULT_TRACES, read_traces
 
-SHOWN_ATTRIBUTES = ("text", "k", "chunk_ids", "scores", "cited", "invalid_citations", "abstained", "cited_chunks",
-                    "model", "prompt_tokens", "output_tokens", "total_ms", "prompt_chars", "dimensions")
+SHOWN_ATTRIBUTES = ("method", "text", "k", "pool", "candidates", "chunk_ids", "scores", "from_rank", "cited",
+                    "invalid_citations", "abstained", "cited_chunks", "model", "prompt_tokens", "output_tokens",
+                    "total_ms", "prompt_chars", "dimensions")
 FULL_ATTRIBUTES = ("messages", "output")
 
 
@@ -88,7 +89,7 @@ def short(value) -> str:
 
 
 def render_tree(trace: dict, full: bool = False) -> str:
-    tags = {k: v for k, v in trace["tags"].items() if k != "question"}
+    tags = {k: v for k, v in trace["tags"].items() if k not in ("question", "setup_config")}   # the full setup is in the file
     lines = [f"trace {trace['trace_id']}   {trace['duration_ms']:.0f} ms", f"question: {trace['tags'].get('question')}",
              "tags: " + ", ".join(f"{k}={v}" for k, v in tags.items()), ""]
     children: dict[str | None, list[dict]] = defaultdict(list)

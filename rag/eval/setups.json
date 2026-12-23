@@ -1,0 +1,45 @@
+{
+  "default": "rerank",
+  "setups": {
+    "vector": {
+      "note": "The baseline: plain embeddings of the document-aware chunks, exercises excluded."
+    },
+    "vector-prefix": {
+      "variant": "prefix",
+      "note": "Adds the task prefixes nomic-embed-text was trained with."
+    },
+    "vector-breadcrumb": {
+      "variant": "prefix+breadcrumb",
+      "note": "Also embeds each chunk's 'Chapter > Section' header."
+    },
+    "vector-exercises": {
+      "exercises": true,
+      "note": "Searches the Exercises chunks too (R3: this lowered MRR in every matched pair)."
+    },
+    "recursive": {
+      "strategy": "recursive",
+      "note": "Baseline chunking: recursive splitter, which crosses section boundaries."
+    },
+    "fixed": {
+      "strategy": "fixed",
+      "note": "Baseline chunking: fixed-size windows, which cross section boundaries."
+    },
+    "bm25": {
+      "retriever": "bm25",
+      "note": "Keyword search only. Weaker than vectors overall; it found just one passage (q18) that vectors missed."
+    },
+    "hybrid": {
+      "retriever": "hybrid",
+      "note": "Vector + BM25 merged with reciprocal rank fusion. Scored worse than vectors alone on this book."
+    },
+    "rerank": {
+      "retriever": "rerank",
+      "note": "Top 20 vector candidates re-sorted by a cross-encoder. Best top-5 coverage in R5."
+    },
+    "rerank-hybrid": {
+      "retriever": "rerank",
+      "first_stage": "hybrid",
+      "note": "The reranker on top of hybrid candidates."
+    }
+  }
+}

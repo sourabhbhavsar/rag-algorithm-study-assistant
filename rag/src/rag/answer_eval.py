@@ -1,10 +1,11 @@
 """Score the grounded answers on the labelled questions, with no judge model: only what code can check.
 
-    python -m rag.answer_eval                       # all questions, structure/plain, exercises excluded
+    python -m rag.answer_eval                       # all questions, with the default setup in eval/setups.json
+    python -m rag.answer_eval --setup vector        # a different setup, to compare answers with and without reranking
     python -m rag.answer_eval --ids q39,q51         # just those questions
-    python -m rag.answer_eval --save                # also write eval/results/answers.json (numbers only)
+    python -m rag.answer_eval --save                # also write eval/results/answers-<setup>.json (numbers only)
 
-For every question we retrieve the top k passages, ask the model to answer from them, then check:
+For every question we retrieve the setup's top passages, ask the model to answer from them, then check:
   abstained         the answer is NOT COVERED
   cites             how many distinct passages it cites; invalid = numbers that were never in the prompt
   retrieved_gold    retrieval put a gold section in the prompt (separates retrieval failures from answer failures)
@@ -14,7 +15,7 @@ Reading the summary:
   - not-covered questions: the answer should abstain
   - answerable questions with the gold section retrieved: the answer should not abstain and should cite it
   - answerable questions WITHOUT the gold section retrieved: a confident answer here is "grounded but wrong"
-Answer text goes to data/derived/answers.jsonl (it contains book text, so it stays out of Git).
+Answer text goes to data/derived/answers-<setup>.jsonl (it contains book text, so it stays out of Git).
 """
 from __future__ import annotations
 
@@ -25,19 +26,18 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from rag.chunk import STRATEGIES
-from rag.embed import DEFAULT_MODEL, ollama_embed
+from rag.embed import ollama_embed
 from rag.evalset import DEFAULT_QUESTIONS, Question, load_questions
 from rag.evaluate import sections_of
-from rag.generate import DEFAULT_LLM, Answer, Chat, OllamaChat
+from rag.generate import Answer, Chat, OllamaChat
 from rag.pipeline import answer_question
-from rag.store import DEFAULT_DB, load_chunks, open_db
+from rag.retrieval import build_retriever
+from rag.setups import get_setup
+from rag.store import open_db
 from rag.tracing import DEFAULT_TRACES, NULL_TRACER, Tracer
-from rag.vectors import VARIANTS, EmbedConfig, VectorIndex
 
-RESULTS = Path(__file__).resolve().parents[2] / "eval" / "results" / "answers.json"
-ANSWERS = Path(__file__).resolve().parents[2] / "data" / "derived" / "answers.jsonl"
-TEXT_KINDS = {"section", "intro"}
+RESULTS_DIR = Path(__file__).resolve().parents[2] / "eval" / "results"
+ANSWERS_DIR = Path(__file__).resolve().parents[2] / "data" / "derived"
 
 
 @dataclass
@@ -102,12 +102,12 @@ def report(summary: dict) -> str:
     ])
 
 
-def run(questions: list[Question], index: VectorIndex, embed, chat: Chat, k: int, kinds, on_answer=None,
-        tracer=NULL_TRACER, tags: dict | None = None) -> list[AnswerScore]:
+def run(questions: list[Question], retriever, chat: Chat, on_answer=None, tracer=NULL_TRACER,
+        tags: dict | None = None) -> list[AnswerScore]:
     """Answer every question through the traced pipeline, so each one leaves a trace tagged with its question id."""
     scores = []
     for n, q in enumerate(questions, start=1):
-        answer = answer_question(q.question, index, embed, chat, tracer, k=k, kinds=kinds,
+        answer = answer_question(q.question, retriever, chat, tracer,
                                  tags={"source": "answer_eval", "question_id": q.id, "question_type": q.type,
                                        **(tags or {})})
         scores.append(score_answer(q, answer))
@@ -118,32 +118,30 @@ def run(questions: list[Question], index: VectorIndex, embed, chat: Chat, k: int
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--setup", help="a name from eval/setups.json (default: the file's default)")
     ap.add_argument("--ids", help="comma-separated question ids to run (default: all)")
-    ap.add_argument("--k", type=int, default=5)
-    ap.add_argument("--strategy", choices=list(STRATEGIES), default="structure")
-    ap.add_argument("--variant", choices=list(VARIANTS), default="plain")
-    ap.add_argument("--with-exercises", action="store_true")
-    ap.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
-    ap.add_argument("--db", default=str(DEFAULT_DB))
-    ap.add_argument("--model", default=DEFAULT_MODEL, help="embedding model")
-    ap.add_argument("--llm", default=DEFAULT_LLM, help="generating model")
-    ap.add_argument("--save", action="store_true", help=f"write the numbers to {RESULTS.name}")
+    ap.add_argument("--save", action="store_true", help="write the numbers to eval/results/answers-<setup>.json")
     ap.add_argument("--no-trace", action="store_true", help="do not record a trace per question")
-    ap.add_argument("--traces", default=str(DEFAULT_TRACES), help="where traces are appended")
     args = ap.parse_args(argv)
 
-    questions = load_questions(args.questions)
-    if args.ids:
-        wanted = set(args.ids.split(","))
-        questions = [q for q in questions if q.id in wanted]
-        if not questions:
-            print(f"no questions match {args.ids!r}")
-            return 1
+    setup = None
+    try:
+        setup = get_setup(args.setup)
+        questions = load_questions(DEFAULT_QUESTIONS)
+        if args.ids:
+            wanted = set(args.ids.split(","))
+            questions = [q for q in questions if q.id in wanted]
+            if not questions:
+                print(f"no questions match {args.ids!r}")
+                return 1
+        retriever = build_retriever(setup, open_db(), partial(ollama_embed, model=setup.embedding_model))
+    except (LookupError, RuntimeError, ValueError) as exc:
+        print(exc)
+        return 1
 
-    con = open_db(args.db)
-    config = EmbedConfig(**{**VARIANTS[args.variant].__dict__, "model": args.model})
-    ANSWERS.parent.mkdir(parents=True, exist_ok=True)
-    log = ANSWERS.open("w", encoding="utf-8")
+    answers_path = ANSWERS_DIR / f"answers-{setup.name}.jsonl"
+    answers_path.parent.mkdir(parents=True, exist_ok=True)
+    log = answers_path.open("w", encoding="utf-8")
 
     def on_answer(n, total, q, answer, score):
         flag = "ABSTAIN" if score.abstained else f"cites {score.cited}"
@@ -152,30 +150,25 @@ def main(argv: list[str] | None = None) -> int:
         log.write(json.dumps({"id": q.id, "question": q.question, "answer": answer.text,
                               "sources": [h.chunk.chunk_id for h in answer.hits]}, ensure_ascii=False) + "\n")
 
+    print(f"setup {setup.name}: {setup.retriever}, {setup.strategy}/{setup.variant}, k={setup.k}, llm {setup.llm}")
     try:
-        index = VectorIndex.load(con, load_chunks(con, args.strategy), config)
-        scores = run(questions, index, partial(ollama_embed, model=args.model), OllamaChat(model=args.llm),
-                     args.k, None if args.with_exercises else TEXT_KINDS, on_answer,
-                     tracer=NULL_TRACER if args.no_trace else Tracer(args.traces),
-                     tags={"strategy": args.strategy, "llm": args.llm})
-    except LookupError as exc:
-        print(exc)
-        return 1
+        scores = run(questions, retriever, OllamaChat(model=setup.llm), on_answer,
+                     tracer=NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES), tags={"llm": setup.llm})
     except Exception as exc:
-        print(f"ERROR: {exc}\nIs Ollama running, and was `ollama pull {args.llm}` done?")
+        print(f"ERROR: {exc}\nIs Ollama running, and was `ollama pull {setup.llm}` done?")
         return 1
     finally:
         log.close()
 
     summary = summarize(scores)
     print("\n" + report(summary))
-    print(f"\nanswers written to {ANSWERS.name} (kept out of Git)")
+    print(f"\nanswers written to {answers_path.name} (kept out of Git)")
     if args.save:
-        RESULTS.parent.mkdir(parents=True, exist_ok=True)
-        RESULTS.write_text(json.dumps({"llm": args.llm, "strategy": args.strategy, "variant": args.variant, "k": args.k,
-                                       "summary": summary, "per_question": [s.__dict__ for s in scores]}, indent=1),
-                           encoding="utf-8")
-        print(f"saved {RESULTS}")
+        RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+        path = RESULTS_DIR / f"answers-{setup.name}.json"
+        path.write_text(json.dumps({"setup": setup.to_dict(), "summary": summary,
+                                    "per_question": [s.__dict__ for s in scores]}, indent=1), encoding="utf-8")
+        print(f"saved {path}")
     return 0
 
 

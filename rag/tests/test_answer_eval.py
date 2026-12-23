@@ -4,6 +4,8 @@ from rag.answer_eval import AnswerScore, run, score_answer, summarize
 from rag.chunk import Chunk
 from rag.evalset import Question
 from rag.generate import Answer
+from rag.retrieval import Retriever
+from rag.setups import Setup
 from rag.vectors import EmbedConfig, Hit, VectorIndex
 
 
@@ -61,8 +63,8 @@ def test_summary_separates_retrieval_failures_from_answer_failures():
 def test_run_uses_the_chat_function_and_reports_each_answer():
     chunks = [chunk("x", "6.3"), chunk("y", "4.2")]
     index = VectorIndex(chunks, np.array([[1, 0], [0, 1]], dtype=np.float32), EmbedConfig("t", "m"))
-    embed = lambda texts: [[1.0, 0.0] for _ in texts]
+    retriever = Retriever(Setup(name="t", k=2), index, lambda texts: [[1.0, 0.0] for _ in texts])
     seen = []
-    scores = run([Q], index, embed, lambda messages: "Order them [1].", k=2, kinds=None,
+    scores = run([Q], retriever, lambda messages: "Order them [1].",
                  on_answer=lambda n, total, q, a, s: seen.append((n, total, q.id)))
     assert scores[0].cited_gold and seen == [(1, 1, "a")]

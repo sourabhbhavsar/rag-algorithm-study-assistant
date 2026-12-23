@@ -45,8 +45,8 @@ The ingestion side (done in R0 and R1) turns the PDF into citable passages:
 | R2 | Embeddings and vector search, by hand | done |
 | R3 | Retrieval evaluation and closed-book baseline | done (closed-book skipped on purpose) |
 | R4 | Tracing | done |
-| R5 | BM25, hybrid search and reranking | next |
-| R6 | Answers with verified citations | |
+| R5 | BM25, hybrid search and reranking | done |
+| R6 | Answers with verified citations | next |
 | R7 | Retrieval as an MCP tool | |
 | R8 | Agentic RAG: grading and rewriting | |
 | R9 | Caching | |
@@ -290,6 +290,50 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Privacy by location.** Traces contain the exact prompt and answer, which include book text, so they live in `data/derived/` and stay out of Git.
 - **What the first traces showed.** Generation is almost all the latency (see the findings), so speeding up retrieval would change little, and long prompts are the cost to watch.
 
+### R5. BM25, hybrid search and reranking
+- **Added:**
+  - `src/rag/bm25.py`: keyword search written by hand, with no library. A passage scores higher for each question word it contains, with three adjustments: rare words count more (IDF), repeats count less and less (saturation), and a match in a short passage beats the same match in a long one (length). It has an `--explain` option that shows which words produced a score.
+  - `src/rag/hybrid.py`: runs vector search and BM25 side by side and merges the two rankings with reciprocal rank fusion (RRF). It merges by rank, not by score, because a cosine (about 0.5 to 0.9) and a BM25 score (0 to 20 or more) are not on the same scale.
+  - `src/rag/rerank.py`: a second stage. A cross-encoder model (`ms-marco-MiniLM-L-6-v2`, run locally) reads the question and each candidate passage together and scores how well it answers. It reorders the first stage's top 20 and keeps the top 5. Scores are cached per (question, passage), and the trace records what moved.
+  - `src/rag/setups.py` and `eval/setups.json`: every pipeline is now a named setup (retriever, chunking, text variant, k, pool, reranker, answering model), and only the fields that differ from the defaults are written. A misspelt field is rejected instead of silently ignored. The file is committed, so each result can be traced to a reviewable definition.
+  - `src/rag/retrieval.py`: turns a setup into a working retriever. `evaluate`, `ask` and `answer_eval` all build their pipeline here, so what is measured is what is asked.
+  - `tests/test_bm25.py`, `test_hybrid.py`, `test_rerank.py`, `test_retrieval.py`, `test_setups.py`: new tests (54 new or changed, 228 in total), on fake models and tiny data. They check the BM25 formula, the RRF scores, that a reranker can promote a low-ranked passage but never one outside the pool, and that every kind of setup builds.
+- **Changed:**
+  - `src/rag/evaluate.py`: now scores named setups side by side (`python -m rag.evaluate vector rerank`) instead of the fixed 18-index grid. `--misses NAME` lists the questions a setup misses in its top 5, and `--save` writes numbers only to `eval/results/retrieval-<names>.json`.
+  - `src/rag/ask.py` and `src/rag/answer_eval.py`: take `--setup NAME` instead of separate flags for chunking, text variant, k and models, so the CLI and the evaluation run the same pipeline. The answer files are now named per setup.
+  - `src/rag/pipeline.py`: takes a retriever, so `embed_query` is now a step inside `retrieve`, and a reranked request also shows `first_stage` and `rerank` steps. Each trace carries its full setup.
+  - `src/rag/traces.py`: the viewer shows the new attributes (retrieval method, pool, candidates, and where each reranked passage stood before).
+  - `pyproject.toml`: new optional `rerank` extra (`sentence-transformers`, which pulls in PyTorch), so the base install stays light.
+- **Major change:** retrieval is now a choice of named setups that can be compared on the same 64 questions: vectors, BM25, hybrid, and a reranker on top of vectors or hybrid.
+- **Why:** R3 showed vectors failing on some questions and R4 made failures visible. R5 tests the standard fixes with numbers instead of assuming they help. Hybrid search and reranking are widely recommended, and on this book only one of them paid off.
+
+**Result** (58 answerable questions, top 5 chunks, exercises excluded; `python -m rag.evaluate`):
+
+| Setup | R@1 | R@5 | R@10 | MRR | Separation |
+|---|---:|---:|---:|---:|---:|
+| vector (baseline) | 0.79 | 0.93 | 0.97 | 0.845 | 0.90 |
+| bm25 | 0.59 | 0.84 | 0.86 | 0.683 | 0.77 |
+| hybrid (vector + BM25, RRF) | 0.72 | 0.90 | 0.97 | 0.802 | 0.72 |
+| **rerank** (top 20 vectors, cross-encoder) | 0.76 | **0.98** | 0.98 | 0.836 | 0.81 |
+| rerank-hybrid | 0.74 | 0.91 | 0.98 | 0.820 | 0.81 |
+
+- **Reranking is the one that helped.** It cut top-5 misses from 4 questions to 1 (`q51`), fixed three that vectors missed (`q18`, `q37`, `q45`) and broke none. It did not improve the first place: R@1 and MRR are slightly below plain vectors.
+- **Hybrid search did not help here.** It fixed one question (`q45`) but pushed out three that vectors had right (`q46`, `q52`, `q54`). BM25 alone is much weaker than vectors, and it found only one passage (`q18`) that vectors missed, so fusing the two diluted a good ranking.
+- **Reranking also made "is this covered?" harder to tell.** Separation, which measures how well the best score tells covered questions from uncovered ones, dropped from 0.90 to 0.81. Cross-encoder scores are only meaningful for ordering within one question, so a threshold on them cannot decide whether to abstain.
+- **Small sample.** With 58 questions, one question is worth about 1.7 points of recall, so differences of a point or two between setups are noise. The reranker's three fixed questions are the part to trust.
+- The default setup in `eval/setups.json` is now `rerank`.
+
+**Learning and concepts**
+- **BM25 is counting, not a model.** Score = sum over question words of rarity × saturated frequency × length adjustment. It needs no training and no embeddings, and it is the same formula Lucene, Elasticsearch and OpenSearch use, which R11 will compare against.
+- **Lexical and semantic search fail in different ways.** BM25 needs the same words, vectors need similar meaning, and an exact term such as "Bellman-Ford" suits BM25. In this book, though, exact terms were already near-perfect for vectors, so BM25 added almost nothing.
+- **Fuse by rank, not by score.** Scores from different retrievers are on different scales, so reciprocal rank fusion adds `1 / (k + rank)` instead. A passage both lists like rises, and neither list can veto the other.
+- **Two-stage retrieval.** A fast first stage (precomputed vectors or word counts) finds candidates, and a slower, more accurate second stage reorders only those. A bi-encoder embeds question and passage separately, so passages can be precomputed. A cross-encoder reads them together, so it can match "wait for others" to a passage about dependencies, but nothing it computes can be precomputed.
+- **A reranker can only reorder what it is given.** A passage outside the top 20 can never be promoted, so the pool size sets the ceiling on what it can fix. A test locks this in.
+- **Popular techniques are hypotheses.** Hybrid search is standard advice and made this book worse. Measuring on your own labelled questions is the only way to know, and a negative result is a result.
+- **Retrieval metrics and answer metrics are different.** Reranking improved recall but weakened the abstention signal, so a better retriever can make another part of the system harder.
+- **Name the experiment.** Putting a whole pipeline in a named, committed setup replaces a dozen flags, makes results reproducible, and lets `ask`, `evaluate` and `answer_eval` share one definition. Rejecting unknown fields stops a typo from quietly running the wrong experiment.
+- **Optional heavy dependencies.** The reranker needs PyTorch, so it is an extra (`pip install -e ".[rerank]"`) and the rest of the project works without it.
+
 ---
 
 ## Getting started
@@ -298,7 +342,7 @@ Each milestone lists the files added, the major change, and a **Learning and con
 brew install poppler                   # provides pdftotext, the chosen extractor
 cd rag
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"                # add ,compare to benchmark pymupdf too
+pip install -e ".[dev,rerank]"         # rerank pulls in PyTorch; add ,compare to benchmark pymupdf too
 ollama pull nomic-embed-text
 
 # Download the book into data/raw/ (the file is not committed), then record it:
@@ -317,8 +361,10 @@ python -m rag.embed                    # does the embedding model work?
 python -m rag.vectors --strategy all --variant all   # embed every chunk (only what is missing)
 python -m rag.search "how does edit distance work" --k 5   # search the book by meaning
 python -m rag.evalset                  # check the 64 question labels against the book
-python -m rag.evaluate --save          # recall@k and MRR for all 18 indexes
-python -m rag.ask "how does edit distance work"   # answer from the book; add --closed-book to skip retrieval
+python -m rag.evaluate --save          # recall@k and MRR for every setup in eval/setups.json
+python -m rag.evaluate vector rerank --misses rerank   # compare setups; list what one still misses
+python -m rag.bm25 "Bellman-Ford running time" --explain   # keyword search and why it scored
+python -m rag.ask "how does edit distance work"   # answer with the default setup; add --setup NAME or --closed-book
 python -m rag.answer_eval --save       # score the grounded answers (needs a chat model such as llama3.1:8b)
 python -m rag.traces                   # the recent requests, one line each
 python -m rag.traces --id <id> --full  # replay one request: exact prompt, chunks, answer
@@ -344,7 +390,12 @@ rag/
     vectors.py    embeds chunks once, stores vectors, exact top-k search
     search.py     ask the index a question from the command line
     evalset.py    loads the 64 questions and validates their labels
-    evaluate.py   recall@k and MRR for every chunking strategy and text variant
+    evaluate.py   recall@k and MRR for named setups, side by side
+    bm25.py       keyword search written by hand
+    hybrid.py     vector + BM25 merged with reciprocal rank fusion
+    rerank.py     cross-encoder reranking of the first-stage candidates
+    setups.py     named pipeline definitions read from eval/setups.json
+    retrieval.py  builds a retriever from a setup
     generate.py   grounded and closed-book answers, and reading the citations back
     answer_eval.py scores grounded answers with checks that code can do
     ask.py        ask the book a question from the command line

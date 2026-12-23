@@ -5,6 +5,8 @@ import numpy as np
 from rag.chunk import Chunk
 from rag.evalset import Question
 from rag.evaluate import (QueryCache, first_hit_rank, mrr, recall_at, run_one, separation)
+from rag.retrieval import Retriever
+from rag.setups import Setup
 from rag.vectors import EmbedConfig, Hit, VectorIndex
 
 
@@ -57,18 +59,27 @@ def test_query_cache_embeds_each_text_once():
     assert calls == [["aa", "b"]]
 
 
-def test_run_one_scores_answerable_and_uncovered_questions():
+def make_retriever(exercises):
     chunks = [chunk("x", "1.1"), chunk("y", "2.1"), chunk("z", "2.x", kind="exercises")]
     matrix = np.array([[1, 0], [0, 1], [0, 1]], dtype=np.float32)
-    index = VectorIndex(chunks, matrix, EmbedConfig("t", "m"))
+    index = VectorIndex(chunks, matrix, EmbedConfig("plain", "m"))
     vectors = {"find x": [1.0, 0.0], "find y": [0.0, 1.0], "nothing": [0.6, 0.6]}
-    embed = lambda texts: [vectors[t] for t in texts]
-    qs = [Question("a", "definition", "find x", ("1.1",), evidence="x"),
-          Question("b", "definition", "find y", ("2.x",), evidence="y"),
-          Question("c", "not_covered", "nothing", (), absent=("q",))]
-    with_ex = run_one(index, "structure", "plain", qs, embed, exercises=True)
-    assert with_ex.ranks["a"] == 1
-    assert with_ex.ranks["b"] in (1, 2)             # chunks y and z tie, so either order is fine
-    without_ex = run_one(index, "structure", "plain", qs, embed, exercises=False)
-    assert without_ex.ranks["b"] is None            # its only gold section is Exercises, which is filtered out
-    assert set(with_ex.top_scores) == {"a", "b", "c"}
+    return Retriever(Setup(name="demo", exercises=exercises), index, lambda texts: [vectors[t] for t in texts])
+
+
+QUESTIONS = [Question("a", "definition", "find x", ("1.1",), evidence="x"),
+             Question("b", "definition", "find y", ("2.x",), evidence="y"),
+             Question("c", "not_covered", "nothing", (), absent=("q",))]
+
+
+def test_run_one_scores_answerable_and_uncovered_questions():
+    result = run_one(make_retriever(exercises=True), QUESTIONS)
+    assert result.name == "demo" and result.setup["exercises"] is True
+    assert result.ranks["a"] == 1
+    assert result.ranks["b"] in (1, 2)                 # chunks y and z tie, so either order is fine
+    assert set(result.top_scores) == {"a", "b", "c"}
+
+
+def test_a_setup_that_excludes_exercises_cannot_find_a_gold_section_that_is_an_exercise():
+    result = run_one(make_retriever(exercises=False), QUESTIONS)
+    assert result.ranks["b"] is None                   # its only gold section is Exercises, which is filtered out
