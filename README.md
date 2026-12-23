@@ -9,7 +9,7 @@
 ![NumPy](https://img.shields.io/badge/vectors-NumPy-013243?logo=numpy&logoColor=white)
 ![SQLite](https://img.shields.io/badge/chunk%20store-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-R3%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R4%20of%20R12-blue)
 
 *Everything runs on your machine. The book and anything derived from it stay out of Git.*
 
@@ -59,8 +59,8 @@ The ingestion side (R0 and R1) turns the PDF into citable passages:
 | R1 | Extraction, cleaning and chunking | ✅ |
 | R2 | Embeddings and vector search, by hand | ✅ |
 | R3 | Retrieval evaluation and closed-book baseline | ✅ (closed-book skipped on purpose) |
-| R4 | Tracing | ⏳ |
-| R5 | BM25, hybrid search and reranking | ⏳ |
+| R4 | Tracing | ✅ |
+| R5 | BM25, hybrid search and reranking | ⏳ next |
 | R6 | Answers with verified citations | ⏳ |
 | R7 | Retrieval as an MCP tool | ⏳ |
 | R8 | Agentic RAG: grading and rewriting | ⏳ |
@@ -133,6 +133,18 @@ Exercise chunks are 219 of the 574 (38%), and R3 tested searching with and witho
 | Citations | 55 answers, 1 without a citation, 0 with an invalid citation number |
 
 A closed-book baseline was deliberately not scored. The book is public, so the model has very likely seen it in training, and a closed-book score would mostly measure memorization instead of telling us what retrieval adds. The counterfactual edits in R6 are the better test of whether answers come from the book. Whether the cited passage really supports the claim is not checked until R6.
+
+**Tracing** (15 traced requests recorded by the grounded-answer eval, `python -m rag.traces --stats`):
+
+| Step | Runs | p50 | p95 | max |
+|---|---:|---:|---:|---:|
+| embed_query | 15 | 16.4 ms | 499.3 ms | 499.3 ms |
+| retrieve | 15 | 0.4 ms | 0.7 ms | 0.7 ms |
+| build_prompt | 15 | 0.0 ms | 0.1 ms | 0.1 ms |
+| **generate** | 15 | **6,849 ms** | 12,789 ms | 12,789 ms |
+| verify | 15 | 0.0 ms | 0.2 ms | 0.2 ms |
+
+Prompts used 34,287 tokens in total against 1,324 generated (about 2,290 in and 88 out per request). **Generation is essentially all of the time**: the typical request spends about 6.8 s in the model and under 1 ms searching the book. The slow `embed_query` tail (about 0.5 s) is most likely the embedding model loading on its first call, which I have not confirmed. This is a small sample, so read it as a first look, not a benchmark.
 
 **Content note.** The book assumes stacks, queues, priority queues, balanced search trees, hash tables and amortized analysis, and does not cover them. Questions about those topics are "not covered" tests for abstention, not retrieval tests.
 
@@ -258,6 +270,31 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Dependency injection again.** The chat model is a function argument, so tests run with a fake and never need Ollama. Temperature 0 keeps runs repeatable.
 - **Keep the book out of Git.** Saved results contain scores and ids only, and answer text is written to an ignored folder.
 
+### R4. Tracing
+- **Added:**
+  - `rag/src/rag/tracing.py`: a small tracer that records what happened inside one request as structured data. `with tracer.trace(...)` wraps a request and `with tracer.span("retrieve")` wraps a timed step inside it, with named facts attached (chunk ids, scores, token counts). When the request ends, one JSON line is appended to `data/derived/traces.jsonl`. An error inside a span is recorded and then raised again, a span outside a trace is an error, and a `NULL_TRACER` with the same interface does nothing, so code never has to ask whether tracing is on.
+  - `rag/src/rag/pipeline.py`: the online path in one place, as five traced steps: `embed_query`, `retrieve`, `build_prompt`, `generate`, `verify`. `answer_question` answers from the book and `answer_without_book` answers closed-book. The command line and the evaluation both call it, so they leave the same kind of trace.
+  - `rag/src/rag/traces.py`: the viewer. It lists recent requests, shows one as a tree (the id can be shortened), adds the exact prompt and raw answer with `--full`, finds every trace for an eval question, searches by text, lists the slowest, and prints time per step (p50, p95, max) and token totals with `--stats`.
+  - `rag/tests/test_tracing.py`, `test_pipeline.py`, `test_traces.py`: 18 new tests (174 in total), covering the JSON line, nesting, errors, the five steps in order, abstention, and the viewer's statistics.
+- **Changed:**
+  - `rag/src/rag/generate.py`: new `OllamaChat` class. It works like the old chat function but keeps what the last call cost (model, prompt tokens, output tokens, total and load time) in `last_stats`, so the trace can record it without changing the chat function's signature.
+  - `rag/src/rag/ask.py`: now answers through the pipeline. New `--no-trace` and `--traces` options, and it prints the trace id and the command to replay it.
+  - `rag/src/rag/answer_eval.py`: each of the 64 questions now goes through the pipeline, so every one leaves a trace tagged with its question id, type, strategy and model. Same `--no-trace` and `--traces` options.
+- **Major change:** every question, from the command line or the eval, now leaves a replayable record of the exact prompt, the chunks retrieved with their scores, the answer, the citations, the time of each step and the token counts.
+- **Why:** when an answer is wrong you need to see what the model was actually given. Without a trace you can only guess whether retrieval failed (the right passage was never in the prompt) or generation failed (it was there and misused). The same record shows where the time goes, which R9 (caching) will need.
+
+**Learning and concepts**
+- **Trace, span, attribute.** A trace is everything that happened for one request, a span is one timed step inside it (spans can nest), and an attribute is a named fact on a span. This is the vocabulary used by OpenTelemetry, Langfuse, LangSmith and Phoenix, so what is built here transfers to those tools.
+- **Replay a bad answer after the fact.** The trace holds the exact prompt, so you can read what the model saw instead of re-running and hoping. That separates a retrieval failure from a generation failure, which is the first question to ask about any wrong answer.
+- **Structured data, not log lines.** One JSON object per request, appended to a file (JSON Lines), can be searched, counted and read by a script. A printed sentence cannot.
+- **The null object pattern.** `NULL_TRACER` has the same interface and does nothing, so instrumented code never needs an "if tracing" check, and untraced use (tests, quick calls) costs nothing.
+- **Fail loudly.** An error in a step is recorded in the trace and then raised again, so tracing never hides a failure. A span outside a trace is an error instead of a silent loss, and traces do not nest, because one request is one trace.
+- **One path for every entry point.** The command line and the eval call the same pipeline, so what is measured is what is shipped, and their traces look the same.
+- **Capture cost with the answer.** Ollama reports token counts and durations in nanoseconds, which are converted to milliseconds and stored next to the answer. `OllamaChat` remembers the last call's numbers, a side channel that leaves the chat function's signature alone.
+- **Percentiles beat averages.** p50 is the typical request, p95 is the slow end that users notice, and max is the worst. An average would hide a slow tail.
+- **Privacy by location.** Traces contain the exact prompt and answer, which include book text, so they live in `data/derived/` and stay out of Git.
+- **What the first traces showed.** Generation is almost all the latency (see the findings), so speeding up retrieval would change little, and long prompts are the cost to watch.
+
 ---
 
 ## 🚀 Getting started
@@ -289,7 +326,10 @@ python -m rag.evalset                  # check the 64 question labels against th
 python -m rag.evaluate --save          # recall@k and MRR for all 18 indexes
 python -m rag.ask "how does edit distance work"   # answer from the book; add --closed-book to skip retrieval
 python -m rag.answer_eval --save       # score the grounded answers (needs a chat model such as llama3.1:8b)
-pytest                                 # 156 tests, no Ollama or real book needed
+python -m rag.traces                   # the recent requests, one line each
+python -m rag.traces --id <id> --full  # replay one request: exact prompt, chunks, answer
+python -m rag.traces --stats           # time per step (p50, p95, max) and token totals
+pytest                                 # 174 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout
@@ -315,11 +355,14 @@ pytest                                 # 156 tests, no Ollama or real book neede
     │   ├── generate.py         # grounded and closed-book answers, and reading the citations back
     │   ├── answer_eval.py      # scores grounded answers with checks that code can do
     │   ├── ask.py              # ask the book a question from the command line
+    │   ├── tracing.py          # trace and span recorder, one JSON line per request
+    │   ├── pipeline.py         # the traced online path: embed, retrieve, prompt, generate, verify
+    │   ├── traces.py           # viewer for the recorded traces
     │   └── embed.py            # local embeddings, cosine similarity and a smoke test
     ├── tests/                  # tiny generated books stand in for the real one
     ├── eval/                   # the labelled questions and saved scores (no book text)
     ├── data/raw/               # the book (ignored by Git)
-    ├── data/derived/           # the chunk store (ignored by Git)
+    ├── data/derived/           # the chunk store and traces (ignored by Git)
     └── data/SOURCE.json        # the book's manifest (committed)
 ```
 

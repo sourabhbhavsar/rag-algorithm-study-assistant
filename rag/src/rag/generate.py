@@ -37,6 +37,28 @@ def ollama_chat(messages: list[dict], model: str = DEFAULT_LLM, temperature: flo
     return response["message"]["content"]
 
 
+class OllamaChat:
+    """A chat function that also remembers what the last call cost (tokens and time), for the trace.
+
+    Calling it works like `ollama_chat`: messages in, text out. The numbers Ollama reports are kept in `last_stats`.
+    """
+
+    def __init__(self, model: str = DEFAULT_LLM, temperature: float = 0.0):
+        self.model, self.temperature = model, temperature
+        self.last_stats: dict = {}
+
+    def __call__(self, messages: list[dict]) -> str:
+        import ollama
+        response = ollama.chat(model=self.model, messages=messages, options={"temperature": self.temperature})
+        ms = lambda ns: round(ns / 1e6, 1) if ns else None            # Ollama reports nanoseconds
+        self.last_stats = {"model": self.model,
+                           "prompt_tokens": getattr(response, "prompt_eval_count", None),
+                           "output_tokens": getattr(response, "eval_count", None),
+                           "total_ms": ms(getattr(response, "total_duration", None)),
+                           "load_ms": ms(getattr(response, "load_duration", None))}
+        return response["message"]["content"]
+
+
 def passages_block(hits: list[Hit]) -> str:
     """The numbered passages exactly as the model sees them: number, citation, text."""
     return "\n\n".join(f"[{i}] {h.chunk.citation}\n{h.chunk.text}" for i, h in enumerate(hits, start=1))

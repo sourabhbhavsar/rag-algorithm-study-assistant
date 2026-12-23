@@ -29,8 +29,10 @@ from rag.chunk import STRATEGIES
 from rag.embed import DEFAULT_MODEL, ollama_embed
 from rag.evalset import DEFAULT_QUESTIONS, Question, load_questions
 from rag.evaluate import sections_of
-from rag.generate import DEFAULT_LLM, Answer, Chat, answer_grounded, ollama_chat
+from rag.generate import DEFAULT_LLM, Answer, Chat, OllamaChat
+from rag.pipeline import answer_question
 from rag.store import DEFAULT_DB, load_chunks, open_db
+from rag.tracing import DEFAULT_TRACES, NULL_TRACER, Tracer
 from rag.vectors import VARIANTS, EmbedConfig, VectorIndex
 
 RESULTS = Path(__file__).resolve().parents[2] / "eval" / "results" / "answers.json"
@@ -100,10 +102,14 @@ def report(summary: dict) -> str:
     ])
 
 
-def run(questions: list[Question], index: VectorIndex, embed, chat: Chat, k: int, kinds, on_answer=None) -> list[AnswerScore]:
+def run(questions: list[Question], index: VectorIndex, embed, chat: Chat, k: int, kinds, on_answer=None,
+        tracer=NULL_TRACER, tags: dict | None = None) -> list[AnswerScore]:
+    """Answer every question through the traced pipeline, so each one leaves a trace tagged with its question id."""
     scores = []
     for n, q in enumerate(questions, start=1):
-        answer = answer_grounded(q.question, index.ask(q.question, embed, k=k, kinds=kinds), chat)
+        answer = answer_question(q.question, index, embed, chat, tracer, k=k, kinds=kinds,
+                                 tags={"source": "answer_eval", "question_id": q.id, "question_type": q.type,
+                                       **(tags or {})})
         scores.append(score_answer(q, answer))
         if on_answer:
             on_answer(n, len(questions), q, answer, scores[-1])
@@ -122,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default=DEFAULT_MODEL, help="embedding model")
     ap.add_argument("--llm", default=DEFAULT_LLM, help="generating model")
     ap.add_argument("--save", action="store_true", help=f"write the numbers to {RESULTS.name}")
+    ap.add_argument("--no-trace", action="store_true", help="do not record a trace per question")
+    ap.add_argument("--traces", default=str(DEFAULT_TRACES), help="where traces are appended")
     args = ap.parse_args(argv)
 
     questions = load_questions(args.questions)
@@ -146,8 +154,10 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         index = VectorIndex.load(con, load_chunks(con, args.strategy), config)
-        scores = run(questions, index, partial(ollama_embed, model=args.model), partial(ollama_chat, model=args.llm),
-                     args.k, None if args.with_exercises else TEXT_KINDS, on_answer)
+        scores = run(questions, index, partial(ollama_embed, model=args.model), OllamaChat(model=args.llm),
+                     args.k, None if args.with_exercises else TEXT_KINDS, on_answer,
+                     tracer=NULL_TRACER if args.no_trace else Tracer(args.traces),
+                     tags={"strategy": args.strategy, "llm": args.llm})
     except LookupError as exc:
         print(exc)
         return 1
