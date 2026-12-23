@@ -18,8 +18,8 @@ The full plan is in [`docs/RAG_Project_Plan.pdf`](../docs/RAG_Project_Plan.pdf).
 > **Retrieval gets the right text into the prompt. Verification proves the answer came from it.**
 
 A language model already knows a lot about algorithms, so a correct answer alone does not show that retrieval worked.
-The project therefore checks grounding with a closed-book baseline (the same questions with no retrieval), verified
-citations, and counterfactual edits to the book.
+The project therefore checks grounding with verified citations and counterfactual edits to the book. (A closed-book
+baseline was planned and skipped on purpose, because the book is public and the model has very likely seen it; see R3.)
 
 ```
  question ──▶ retrieve passages ──▶ answer from them only ──▶ verify each citation
@@ -43,7 +43,7 @@ The ingestion side (done in R0 and R1) turns the PDF into citable passages:
 | R0 | Setup and corpus | done |
 | R1 | Extraction, cleaning and chunking | done |
 | R2 | Embeddings and vector search, by hand | done |
-| R3 | Retrieval evaluation (done) and closed-book baseline (next: needs a generating model) | in progress |
+| R3 | Retrieval evaluation and closed-book baseline | done (closed-book skipped on purpose) |
 | R4 | Tracing | |
 | R5 | BM25, hybrid search and reranking | |
 | R6 | Answers with verified citations | |
@@ -123,7 +123,7 @@ citations (see below).
 | Gold section missed (4 questions): confident answer anyway ("grounded but wrong") | 3 of 4 |
 | Citations | 55 answers, 1 without a citation, 0 with an invalid citation number |
 
-The closed-book baseline (the same questions with no passages) is built into `generate.py` and `ask.py` but not scored yet, so how much the model already knows is still unmeasured. Whether the cited passage really supports the claim is not checked until R6.
+A closed-book baseline was deliberately not scored. The book is public, so the model has very likely seen it in training, and a closed-book score would mostly measure memorization instead of telling us what retrieval adds. The counterfactual edits in R6 are the better test of whether answers come from the book. Whether the cited passage really supports the claim is not checked until R6.
 
 **Content note.** The book assumes stacks, queues, priority queues, balanced search trees, hash tables and amortized
 analysis, and does not cover them. Questions about those topics are "not covered" tests for abstention, not retrieval tests.
@@ -224,7 +224,7 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Never fail silently.** Truncation is switched off so over-long text is an error. A question embedded by a different model is rejected by its dimension. Searching before embedding says which command to run.
 - **A database is enough as a vector store here.** Vectors are stored as float32 bytes in SQLite next to the chunks, with the dimension and the model's own vector length recorded for checking.
 
-### R3. Retrieval evaluation and closed-book baseline *(in progress)*
+### R3. Retrieval evaluation and closed-book baseline
 - **Added:**
   - `eval/questions.jsonl`: the 64 labelled questions (paraphrase 16, steps 11, multi-section 9, why 7, definition 6, not covered 6, exact term 4, runtime 3, vague 2). Each answerable question names its gold section(s) and one evidence word that must appear in them, and each not-covered question lists words that must appear nowhere in the book.
   - `src/rag/evalset.py`: loads the questions and validates the labels against the book (the evidence word is really in a gold section, the "absent" words are really absent), so a wrong label cannot quietly distort the scores.
@@ -249,7 +249,7 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Scores cannot decide "covered or not".** Best-score ranges overlap (covered 0.56 to 0.88, not covered 0.54 to 0.71), so a threshold fails. Abstaining needs the model to read the passages and judge them.
 - **Grounded but wrong.** When retrieval misses the right section, the model may still answer confidently from the wrong passages and cite them. Checking only that a citation exists would miss this, which is why R6 verifies that the cited text supports the claim.
 - **Check what code can check.** Citation numbers that were never in the prompt, an answer with no citation, and abstention are all checkable without a judge model. A cited gold section is only a proxy for a correct answer, and the README says so.
-- **Closed-book baseline.** Asking the same questions with no passages shows how much the model already knows, so retrieval is credited only for what it adds. The mode exists, and scoring it is the remaining R3 step.
+- **Why the closed-book baseline was skipped.** A closed-book run (the same questions with no passages) is meant to show how much a model already knows, so retrieval is credited only for what it adds. That only works when the book was not in the model's training data. This book is free and public, so the model has very likely seen it: a high closed-book score would mean memorization, not that retrieval is unnecessary, and a low one would not prove the opposite. This is **training-data contamination**. The better proof that answers come from the retrieved text is R6's **counterfactual edits**: change a fact in a copy of the book and check the answer follows the edit. The closed-book mode still exists in `generate.py` and `ask.py` as a way to look at what the model says unaided.
 - **Dependency injection again.** The chat model is a function argument, so tests run with a fake and never need Ollama. Temperature 0 keeps runs repeatable.
 - **Keep the book out of Git.** Saved results contain scores and ids only, and answer text is written to an ignored folder.
 
