@@ -102,7 +102,11 @@ def indent_of(text: str) -> int:
 
 def is_diagram_line(text: str) -> bool:
     """Layout mode spreads diagram labels across the page: three or more wide gaps between tokens in one line."""
-    return len(GAP.findall(text)) >= 3
+    if len(GAP.findall(text)) >= 3:
+        return True
+    # Rows of a drawn matrix ('d   0 0 1 0 0 0 1 0 ...'): mostly bare 0/1 tokens.
+    tokens = text.split()
+    return len(tokens) >= 8 and sum(t in ("0", "1") for t in tokens) / len(tokens) >= 0.7
 
 
 def footnote_line_indexes(lines: list[Line]) -> set[int]:

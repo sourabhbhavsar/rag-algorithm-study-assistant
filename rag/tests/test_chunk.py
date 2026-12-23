@@ -218,3 +218,9 @@ def test_booktext_maps_offsets_back_to_lines_and_sections():
 def test_summary_counts_cross_section_chunks():
     stats = summary(fixed_chunks(tiny_outline(), size=200, overlap=50), max_words=200)
     assert stats["cross_section"] >= 1 and stats["chunks"] >= 2
+
+
+def test_matrix_rows_are_diagram_debris():
+    from rag.chunk import is_diagram_line
+    assert is_diagram_line("d   0 0 1 0 0 0 1 0 0 0 0 0 0")
+    assert not is_diagram_line("The array has 0 or 1 in each of the 8 slots, so lookups take constant time.")

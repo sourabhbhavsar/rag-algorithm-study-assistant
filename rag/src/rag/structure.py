@@ -89,6 +89,13 @@ def chapters_from_bookmarks(bookmarks: list[tuple[str, int]]) -> tuple[list[tupl
 
 ADVANCED_MARK = "\u00aa"
 
+# Titles whose accents the PDF extracts as stray periods ('Mātrāvr.tta'); the correct spelling is set by hand.
+TITLE_FIXES = {"Mātrāvr.tta": "Mātrāvṛtta"}
+
+
+def fix_title(title: str) -> str:
+    return TITLE_FIXES.get(title, title)
+
 
 def title_key(title: str) -> str:
     """Compare titles loosely: drop the advanced marker, case and punctuation, and use only the first 15 characters
@@ -162,7 +169,7 @@ def build_outline(pages: list[CleanPage], bookmarks: list[tuple[str, int]]) -> O
             problems.append(f"{sec_id} {title!r}: heading not found near printed page {printed}")
             continue
         advanced = title.startswith(ADVANCED_MARK) or lines[found].text.lstrip().startswith(ADVANCED_MARK)
-        sections.append(Section(sec_id, title.lstrip(ADVANCED_MARK), "section", chapter_no, chapter[1], found,
+        sections.append(Section(sec_id, fix_title(title.lstrip(ADVANCED_MARK)), "section", chapter_no, chapter[1], found,
                                 advanced=advanced))
 
     # 'Exercises' appears once per chapter, as a heading line of its own after the numbered sections.

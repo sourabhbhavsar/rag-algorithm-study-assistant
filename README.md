@@ -100,7 +100,7 @@ Poppler `-layout` was chosen: reading-order mode flattens the pseudo-code's inde
 
 Exercise chunks are 219 of the 574 (38%), so R3 will test searching with and without them. Whether document-aware chunking actually retrieves better is **unproven until R3** scores all three on the same questions.
 
-**Known leftovers.** Dotted accents come out as periods (`Hà Nô.i`, `Mātrāvr.tta`); about 3 of the 48 kept hyphens are really split words (`re-lationships`); sub-headings inside a section become the first words of the next paragraph. None is expected to matter for retrieval.
+**Known leftovers.** Dotted accents come out as periods (`Hà Nô.i`; the title `Mātrāvr.tta` is now corrected by hand); about 3 of the 48 kept hyphens are really split words (`re-lationships`); sub-headings inside a section become the first words of the next paragraph. None is expected to matter for retrieval.
 
 **Embeddings** (`nomic-embed-text`, 768 dimensions): 4,998 vectors are stored (3 chunk strategies × 3 text variants; identical texts share one vector). The model already returns unit-length vectors: their lengths range from 0.9999992 to 1.0000008. No retrieval scores exist yet, so which variant and strategy retrieve best is unproven until R3.
 
@@ -150,6 +150,9 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
   - `rag/src/rag/show.py`: an inspector for the store. It shows counts, and lets you look at one chunk by id, a whole section, random samples, or a phrase search.
   - `rag/tests/`: new tests for extract, clean, structure, chunk and store (111 tests in total, all on tiny generated books).
 - **Changed:**
+  - `rag/src/rag/chunk.py`: `is_diagram_line` now also recognizes the rows of a drawn matrix (a line of at least 8 tokens where 70% or more are a bare `0` or `1`) as diagram debris, so rows like `d   0 0 1 0 0 0 1 0 ...` no longer end up as chunk text. Ordinary sentences that happen to contain a few 0s and 1s are kept.
+  - `rag/src/rag/structure.py`: a small `TITLE_FIXES` table and `fix_title` correct a section title whose accent the PDF extracts as a stray period (`Mātrāvr.tta` becomes `Mātrāvṛtta`). It is set by hand because no rule can tell which period is an accent.
+  - `rag/tests/test_chunk.py`, `rag/tests/test_structure.py`: one test each for the two fixes (134 tests in total).
   - `rag/src/rag/probe.py`: the glyph-name pattern now only matches names with a font-variant suffix (such as `oldstyle` or `c2sc`). The old pattern counted URL paths like `/creativecommons.org` as extraction damage, a bug found by running it on the real book. `rag/tests/test_probe.py` gained a test for it.
   - `rag/pyproject.toml`: added an optional `compare` extra that installs pymupdf, used only to benchmark a third extractor.
 - **Major change:** the PDF becomes 574 citable chunks in a SQLite store, each with chapter, section, kind and printed pages, and ingestion is idempotent.
@@ -171,6 +174,7 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Breadcrumbs.** A header like `Dynamic Programming > 3.7 Edit Distance` can be prepended to a chunk's text before embedding so an ambiguous chunk carries its context. The stored text and citation stay plain. Whether this helps is an R3 experiment.
 - **Idempotent ingestion.** Each chunk stores a hash of its text and citation fields. Re-running compares hashes and applies only the difference, in one transaction. A second run reports 574 unchanged, and editing one chunk updates exactly that chunk. R2 will key vectors by the same hash so only changed chunks are embedded again.
 - **Locality of edits.** Chunk ids are positional (`3.7-002`), but because chunking works one section at a time, an edit can renumber chunks only inside its own section.
+- **Read real chunks, then fix what you find.** Reading stored chunks with `show.py` turned up leftovers the counts could not see: matrix rows in the text and a garbled title. A pattern fits the first (a line that is mostly bare `0`/`1` tokens is debris) and a hand table fits the second (one title, no rule can tell which period is an accent). Each fix has a test that also checks a normal sentence is *not* removed, so a debris filter cannot start eating real text. After changing chunking, re-run `rag.ingest` and `rag.vectors` so the stored chunks and vectors match the new text.
 
 ### R2. Embeddings and vector search, by hand
 - **Added:**
@@ -222,7 +226,7 @@ python -m rag.show --random 5          # read stored chunks; also --id, --sectio
 python -m rag.embed                    # does the embedding model work?
 python -m rag.vectors --strategy all --variant all   # embed every chunk (only what is missing)
 python -m rag.search "how does edit distance work" --k 5   # search the book by meaning
-pytest                                 # 132 tests, no Ollama or real book needed
+pytest                                 # 134 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout

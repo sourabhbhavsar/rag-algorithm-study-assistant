@@ -131,3 +131,9 @@ def test_a_heading_one_page_off_the_toc_is_tolerated():
     pages, bookmarks = tiny_book({6: page(6, 5, "Text only."), 7: page(7, 6, "1.2   Mergesort\n\u00aa1.3   Hard Part\nx")})
     outline = build_outline(pages, bookmarks)
     assert "1.2" in [s.id for s in outline.sections]
+
+
+def test_garbled_title_is_fixed():
+    from rag.structure import fix_title
+    assert fix_title("Mātrāvr.tta") == "Mātrāvṛtta"
+    assert fix_title("Mergesort") == "Mergesort"
