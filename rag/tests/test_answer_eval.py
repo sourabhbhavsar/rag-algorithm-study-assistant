@@ -68,3 +68,64 @@ def test_run_uses_the_chat_function_and_reports_each_answer():
     scores = run([Q], retriever, lambda messages: "Order them [1].",
                  on_answer=lambda n, total, q, a, s: seen.append((n, total, q.id)))
     assert scores[0].cited_gold and seen == [(1, 1, "a")]
+
+
+def test_a_question_that_times_out_is_skipped_and_the_rest_still_run():
+    from rag.generate import ModelTimeout
+    chunks = [chunk("x", "6.3"), chunk("y", "4.2")]
+    index = VectorIndex(chunks, np.array([[1, 0], [0, 1]], dtype=np.float32), EmbedConfig("t", "m"))
+    retriever = Retriever(Setup(name="t", k=2), index, lambda texts: [[1.0, 0.0] for _ in texts])
+    slow = Question("slow", "steps", "stalls", ("6.3",), evidence="x")
+    calls = []
+
+    def chat(messages):
+        calls.append(1)
+        if "stalls" in messages[-1]["content"]:
+            raise ModelTimeout("m did not answer within 5 s")
+        return "Order them [1]."
+
+    skipped = []
+    scores = run([slow, Q], retriever, chat, skipped=skipped)
+    assert skipped == ["slow"] and [s.id for s in scores] == ["a"] and len(calls) == 2
+
+
+def evidence_answer(text, hits_, *claims):
+    from rag.generate import Claim
+    return Answer("?", text, hits_, "grounded", [Claim("A claim.", p, q) for p, q in claims], "evidence")
+
+
+def test_verification_is_scored_only_for_the_evidence_format():
+    prose = score_answer(Q, Answer("?", "Order [1].", hits("6.3")))
+    assert prose.verified is None
+    good_hits = hits("6.3")
+    good_hits[0].chunk.text = "an ordering of the vertices such that every edge points forward"
+    good = score_answer(Q, evidence_answer("Order [1].", good_hits, (1, "an ordering of the vertices such that every edge")))
+    bad = score_answer(Q, evidence_answer("Order [1].", hits("6.3"), (1, "something the model invented out of thin air")))
+    assert good.verified is True and good.cited_gold and (good.claims, good.claims_verified) == (1, 1)
+    assert bad.verified is False and bad.fabricated == 1 and (bad.claims, bad.claims_verified) == (1, 0)
+
+
+def test_an_unreadable_reply_counts_as_a_format_error_not_a_failed_verification():
+    answer = evidence_answer("not json", hits("6.3"))
+    answer.format_error = "reply is not valid JSON"
+    score = score_answer(Q, answer)
+    assert score.format_error and score.verified is None
+
+
+def test_the_summary_separates_verified_from_cited_gold():
+    scores = [AnswerScore("1", "t", True, False, 1, 0, True, True, verified=True, claims=2, claims_verified=2),
+              AnswerScore("2", "t", True, False, 1, 0, True, True, verified=False, fabricated=1, near_misses=1,
+                          claims=3, claims_verified=1),
+              AnswerScore("3", "t", True, False, 1, 0, True, False, verified=False, claims=1),
+              AnswerScore("4", "t", True, True, 0, 0, True, False),
+              AnswerScore("5", "t", True, False, 1, 0, True, False, format_error=True)]
+    v = summarize(scores)["verification"]
+    assert v == {"answers_checked": 3, "fully_verified": 1, "claims": 6, "claims_verified": 3,
+                 "with_fabricated_quote": 1, "near_misses": 1,
+                 "cited_gold_and_verified": 1, "cited_gold_not_verified": 1, "format_errors": 1}
+
+
+def test_the_prose_format_reports_no_verification_line():
+    from rag.answer_eval import report
+    summary = summarize([AnswerScore("1", "t", True, False, 1, 0, True, True)])
+    assert "quotes" not in report(summary)

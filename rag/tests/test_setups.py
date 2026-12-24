@@ -62,3 +62,18 @@ def test_the_committed_setups_file_is_valid_and_has_the_setups_we_rely_on():
     assert {"vector", "bm25", "hybrid", "rerank"} <= set(setups)
     assert setups["rerank"].retriever == "rerank"
     assert all(s.note for s in setups.values())               # every experiment says what it is for
+
+
+def test_model_safeguards_have_sane_defaults_and_are_validated():
+    s = Setup()
+    assert s.llm_timeout_s == 180 and s.llm_max_tokens == 800
+    with pytest.raises(ValueError, match="must be positive"):
+        Setup(name="bad", llm_timeout_s=0)
+
+
+def test_the_answer_format_is_validated_and_the_evidence_setups_exist():
+    assert Setup().answer_format == "prose"
+    with pytest.raises(ValueError, match="answer_format must be one of"):
+        Setup(name="bad", answer_format="essay")
+    setups, _ = load_setups(DEFAULT_SETUPS)
+    assert setups["rerank-evidence"].answer_format == "evidence" and setups["rerank-evidence"].retriever == "rerank"

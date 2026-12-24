@@ -42,7 +42,9 @@ class CrossEncoderScorer:
         except ImportError as exc:
             raise RuntimeError('reranking needs sentence-transformers: pip install -e ".[rerank]"') from exc
         self.model_name, self.batch_size = model_name, batch_size
-        self.model = CrossEncoder(model_name, max_length=max_length)      # longer text is cut at max_length tokens
+        # Pinned to the CPU: on Apple Silicon PyTorch would otherwise use the GPU (MPS), which Ollama is also using to
+        # write answers, and the two can stall each other. A small cross-encoder is fast enough on the CPU.
+        self.model = CrossEncoder(model_name, max_length=max_length, device="cpu")   # longer text is cut at max_length tokens
         self.cache: dict[tuple[str, str], float] = {}
 
     def score(self, question: str, passages: list[str]) -> list[float]:

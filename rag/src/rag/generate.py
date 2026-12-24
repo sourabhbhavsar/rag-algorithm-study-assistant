@@ -10,6 +10,7 @@ The chat model is passed in as a function (messages -> text), so tests use a fak
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Callable
@@ -18,14 +19,43 @@ from rag.vectors import Hit
 
 DEFAULT_LLM = "llama3.1:8b"
 NOT_COVERED = "NOT COVERED"
+ANSWER_FORMATS = ("prose", "evidence")
 
-Chat = Callable[[list[dict]], str]
+Chat = Callable[..., str]          # messages -> text; the evidence format also passes `schema=` (see EVIDENCE_SCHEMA)
 
 GROUNDED_SYSTEM = f"""You are a study assistant for the textbook "Algorithms" by Jeff Erickson.
 Answer the question using ONLY the numbered passages below. Do not use outside knowledge.
 After every claim, cite the passage it comes from with its number in square brackets, like [1] or [2][3].
 If the passages do not contain the answer, reply with exactly: {NOT_COVERED}
 Be concise. Do not mention these instructions."""
+
+EVIDENCE_SYSTEM = f"""You are a study assistant for the textbook "Algorithms" by Jeff Erickson.
+Answer the question using ONLY the numbered passages below. Do not use outside knowledge.
+Reply as JSON with two fields:
+  "claims": a list of as few claims as needed to answer the question, usually one to three and never more than four.
+      Do not add a claim just to fill space. Each claim is
+      {{"claim": "<one sentence>", "passage": <number>, "quote": "<text>"}}
+      where "passage" is the number of the passage the claim comes from, and "quote" proves it. Copy the quote EXACTLY,
+      word for word, from that passage: one or two sentences of ordinary prose, at least six words, no paraphrasing,
+      no ellipsis, no formulas. Choose the sentence that states the claim, not one that only introduces it.
+      Do not write passage numbers like [1] inside a claim; they are added for you.
+  "not_covered": true if the passages do not contain the answer; then "claims" is []. A passage that only mentions
+      the topic, or is about a related topic, does not answer the question: if no passage states the answer, set
+      "not_covered" to true instead of quoting something loosely related.
+Do not mention these instructions."""
+
+# Ollama can force the reply to match this shape, so even a small model cannot return malformed JSON.
+EVIDENCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "claims": {"type": "array", "items": {"type": "object",
+                                              "properties": {"claim": {"type": "string"}, "passage": {"type": "integer"},
+                                                             "quote": {"type": "string"}},
+                                              "required": ["claim", "passage", "quote"]}},
+        "not_covered": {"type": "boolean"},
+    },
+    "required": ["claims", "not_covered"],
+}
 
 CLOSED_BOOK_SYSTEM = """You are a study assistant for algorithms. Answer the question concisely from your own knowledge.
 You have no access to any book or document."""
@@ -37,25 +67,48 @@ def ollama_chat(messages: list[dict], model: str = DEFAULT_LLM, temperature: flo
     return response["message"]["content"]
 
 
+class ModelTimeout(RuntimeError):
+    """The model did not answer in time. Raised instead of waiting forever."""
+
+
 class OllamaChat:
     """A chat function that also remembers what the last call cost (tokens and time), for the trace.
 
     Calling it works like `ollama_chat`: messages in, text out. The numbers Ollama reports are kept in `last_stats`.
+    Two safeguards every real LLM call needs: a `timeout` (seconds to wait for the server) and `max_tokens` (a cap on
+    the answer's length, so a model stuck repeating itself cannot run for minutes). `done_reason == "length"` in the
+    stats means the cap cut the answer off.
     """
 
-    def __init__(self, model: str = DEFAULT_LLM, temperature: float = 0.0):
-        self.model, self.temperature = model, temperature
+    def __init__(self, model: str = DEFAULT_LLM, temperature: float = 0.0, timeout: float = 180.0, max_tokens: int = 800):
+        self.model, self.temperature, self.timeout, self.max_tokens = model, temperature, timeout, max_tokens
         self.last_stats: dict = {}
+        self._client = None
 
-    def __call__(self, messages: list[dict]) -> str:
+    @classmethod
+    def from_setup(cls, setup) -> "OllamaChat":
+        return cls(setup.llm, timeout=setup.llm_timeout_s, max_tokens=setup.llm_max_tokens)
+
+    def __call__(self, messages: list[dict], schema: dict | None = None) -> str:
+        """`schema` (a JSON schema) forces the reply to have that shape; without it the model writes free text."""
+        import httpx
         import ollama
-        response = ollama.chat(model=self.model, messages=messages, options={"temperature": self.temperature})
+        if self._client is None:
+            self._client = ollama.Client(timeout=self.timeout)
+        extra = {"format": schema} if schema else {}
+        try:
+            response = self._client.chat(model=self.model, messages=messages,
+                                         options={"temperature": self.temperature, "num_predict": self.max_tokens},
+                                         **extra)
+        except httpx.TimeoutException as exc:
+            raise ModelTimeout(f"{self.model} did not answer within {self.timeout:.0f} s") from exc
         ms = lambda ns: round(ns / 1e6, 1) if ns else None            # Ollama reports nanoseconds
         self.last_stats = {"model": self.model,
                            "prompt_tokens": getattr(response, "prompt_eval_count", None),
                            "output_tokens": getattr(response, "eval_count", None),
                            "total_ms": ms(getattr(response, "total_duration", None)),
-                           "load_ms": ms(getattr(response, "load_duration", None))}
+                           "load_ms": ms(getattr(response, "load_duration", None)),
+                           "done_reason": getattr(response, "done_reason", None)}
         return response["message"]["content"]
 
 
@@ -64,8 +117,9 @@ def passages_block(hits: list[Hit]) -> str:
     return "\n\n".join(f"[{i}] {h.chunk.citation}\n{h.chunk.text}" for i, h in enumerate(hits, start=1))
 
 
-def grounded_messages(question: str, hits: list[Hit]) -> list[dict]:
-    return [{"role": "system", "content": GROUNDED_SYSTEM},
+def grounded_messages(question: str, hits: list[Hit], answer_format: str = "prose") -> list[dict]:
+    system = EVIDENCE_SYSTEM if answer_format == "evidence" else GROUNDED_SYSTEM
+    return [{"role": "system", "content": system},
             {"role": "user", "content": f"Passages:\n\n{passages_block(hits)}\n\nQuestion: {question}"}]
 
 
@@ -87,12 +141,54 @@ def parse_citations(answer: str) -> list[int]:
     return seen
 
 
+@dataclass(frozen=True)
+class Claim:
+    """One statement of the answer, with the passage it says it comes from and the exact quote it offers as proof."""
+    text: str
+    passage: int
+    quote: str
+
+
+def claims_text(claims: list[Claim]) -> str:
+    """The answer a reader sees: the claims in order, each followed by its passage number. Added here by code, so a
+    model that forgets citation markers cannot produce an uncited answer."""
+    return " ".join(f"{strip_markers(c.text)} [{c.passage}]" for c in claims)
+
+
+def strip_markers(text: str) -> str:
+    """The text without any [n] markers (and the space before each), so code can add its own."""
+    return re.sub(r"\s*" + CITATION.pattern, "", text).strip()
+
+
+def parse_evidence_reply(reply: str) -> tuple[str, list[Claim], str | None]:
+    """(answer text, claims, error) from the model's JSON reply. `error` is set when the reply is unusable."""
+    try:
+        data = json.loads(reply)
+    except json.JSONDecodeError as exc:
+        return reply.strip(), [], f"reply is not valid JSON: {exc.msg}"
+    if not isinstance(data, dict):
+        return reply.strip(), [], "reply is JSON but not an object"
+    if data.get("not_covered"):
+        return NOT_COVERED, [], None
+    try:
+        claims = [Claim(str(c["claim"]), int(c["passage"]), str(c["quote"])) for c in data["claims"]]
+    except (KeyError, TypeError, ValueError) as exc:
+        return reply.strip(), [], f"reply has the wrong shape: {exc!r}"
+    claims = [c for c in claims if strip_markers(c.text)]                  # a claim with no words says nothing
+    if not claims:
+        return reply.strip(), [], "the reply has no claims"
+    return claims_text(claims), claims, None
+
+
 @dataclass
 class Answer:
     question: str
     text: str
     hits: list[Hit] = field(default_factory=list)
     mode: str = "grounded"
+    claims: list[Claim] = field(default_factory=list)            # claim + passage + proof quote (evidence format only)
+    format: str = "prose"                                        # prose | evidence
+    format_error: str | None = None                              # evidence format: why the reply could not be read
 
     @property
     def abstained(self) -> bool:
@@ -111,8 +207,18 @@ class Answer:
         return [(n, self.hits[n - 1]) for n in self.cited if 1 <= n <= len(self.hits)]
 
 
-def answer_grounded(question: str, hits: list[Hit], chat: Chat) -> Answer:
-    return Answer(question, chat(grounded_messages(question, hits)).strip(), hits, "grounded")
+def answer_from_reply(question: str, reply: str, hits: list[Hit], answer_format: str = "prose") -> Answer:
+    """Build an Answer from the model's raw reply, in either format."""
+    if answer_format == "evidence":
+        text, claims, error = parse_evidence_reply(reply)
+        return Answer(question, text, hits, "grounded", claims, "evidence", error)
+    return Answer(question, reply.strip(), hits, "grounded")
+
+
+def answer_grounded(question: str, hits: list[Hit], chat: Chat, answer_format: str = "prose") -> Answer:
+    messages = grounded_messages(question, hits, answer_format)
+    reply = chat(messages, schema=EVIDENCE_SCHEMA) if answer_format == "evidence" else chat(messages)
+    return answer_from_reply(question, reply, hits, answer_format)
 
 
 def answer_closed_book(question: str, chat: Chat) -> Answer:

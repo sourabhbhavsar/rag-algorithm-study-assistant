@@ -9,8 +9,10 @@ Pass a `Tracer` to record it; the default records nothing.
 """
 from __future__ import annotations
 
-from rag.generate import Answer, Chat, closed_book_messages, grounded_messages
+from rag.generate import (EVIDENCE_SCHEMA, Answer, Chat, answer_from_reply, closed_book_messages,
+                          grounded_messages)
 from rag.tracing import NULL_TRACER
+from rag.verify import verify_answer
 
 
 def stats_of(chat: Chat) -> dict:
@@ -26,18 +28,28 @@ def answer_question(question: str, retriever, chat: Chat, tracer=NULL_TRACER, ta
     with tracer.trace(**tags):
         hits = retriever.retrieve(question, tracer=tracer)
 
+        evidence_format = setup.answer_format == "evidence"
         with tracer.span("build_prompt") as span:
-            messages = grounded_messages(question, hits)
-            span.set(messages=messages, prompt_chars=sum(len(m["content"]) for m in messages))
+            messages = grounded_messages(question, hits, setup.answer_format)
+            span.set(messages=messages, prompt_chars=sum(len(m["content"]) for m in messages),
+                     answer_format=setup.answer_format)
 
         with tracer.span("generate") as span:
-            text = chat(messages)
-            span.set(output=text, **stats_of(chat))
+            reply = chat(messages, schema=EVIDENCE_SCHEMA) if evidence_format else chat(messages)
+            span.set(output=reply, **stats_of(chat))
 
         with tracer.span("verify") as span:
-            answer = Answer(question, text.strip(), hits, "grounded")
+            answer = answer_from_reply(question, reply, hits, setup.answer_format)
             span.set(cited=answer.cited, invalid_citations=answer.invalid_citations, abstained=answer.abstained,
                      cited_chunks=[hit.chunk.chunk_id for _, hit in answer.sources()])
+            if evidence_format:
+                span.set(format_error=answer.format_error)
+                if not answer.abstained and not answer.format_error:
+                    check = verify_answer(answer)
+                    report = check.to_dict()
+                    span.set(fully_verified=check.fully_verified, fabricated_quotes=check.fabricated,
+                             near_misses=check.near_misses, claim_status=report["claim_status"],
+                             verification_reason=check.reason, checks=report["checks"])
     return answer
 
 

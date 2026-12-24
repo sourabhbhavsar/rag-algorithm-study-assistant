@@ -40,6 +40,15 @@
       "retriever": "rerank",
       "first_stage": "hybrid",
       "note": "The reranker on top of hybrid candidates."
+    },
+    "rerank-evidence": {
+      "retriever": "rerank",
+      "answer_format": "evidence",
+      "note": "The rerank setup, but the model must back each citation with an exact quote, which code then checks (R6)."
+    },
+    "vector-evidence": {
+      "answer_format": "evidence",
+      "note": "The vector baseline with the quote-backed answer format."
     }
   }
 }

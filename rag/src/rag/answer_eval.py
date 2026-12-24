@@ -29,12 +29,13 @@ from pathlib import Path
 from rag.embed import ollama_embed
 from rag.evalset import DEFAULT_QUESTIONS, Question, load_questions
 from rag.evaluate import sections_of
-from rag.generate import Answer, Chat, OllamaChat
+from rag.generate import Answer, Chat, ModelTimeout, OllamaChat
 from rag.pipeline import answer_question
 from rag.retrieval import build_retriever
 from rag.setups import get_setup
 from rag.store import open_db
 from rag.tracing import DEFAULT_TRACES, NULL_TRACER, Tracer
+from rag.verify import verify_answer
 
 RESULTS_DIR = Path(__file__).resolve().parents[2] / "eval" / "results"
 ANSWERS_DIR = Path(__file__).resolve().parents[2] / "data" / "derived"
@@ -50,14 +51,28 @@ class AnswerScore:
     invalid: int
     retrieved_gold: bool
     cited_gold: bool
+    verified: bool | None = None       # evidence format: every citation backed by a real quote (None = not checked)
+    fabricated: int = 0                # evidence format: quotes that are not in the passage they claim to come from
+    near_misses: int = 0               # ...of which this many almost match (a copying slip, not an invention)
+    format_error: bool = False         # evidence format: the reply could not be read as the required JSON
+    claims: int = 0                    # evidence format: how many claims the answer made...
+    claims_verified: int = 0           # ...and how many of them have a quote found in their passage
 
 
 def score_answer(question: Question, answer: Answer) -> AnswerScore:
     gold = set(question.gold)
     retrieved_gold = any(sections_of(h.chunk) & gold for h in answer.hits)
     cited_gold = any(sections_of(hit.chunk) & gold for _, hit in answer.sources())
-    return AnswerScore(question.id, question.type, question.covered, answer.abstained, len(answer.cited),
-                       len(answer.invalid_citations), retrieved_gold, cited_gold)
+    score = AnswerScore(question.id, question.type, question.covered, answer.abstained, len(answer.cited),
+                        len(answer.invalid_citations), retrieved_gold, cited_gold)
+    if answer.format == "evidence":
+        if answer.format_error:
+            score.format_error = True
+        elif not answer.abstained:
+            check = verify_answer(answer)
+            score.verified, score.fabricated, score.near_misses = check.fully_verified, check.fabricated, check.near_misses
+            score.claims, score.claims_verified = len(check.claims), check.verified_claims
+    return score
 
 
 def rate(part: int, whole: int) -> float:
@@ -83,12 +98,25 @@ def summarize(scores: list[AnswerScore]) -> dict:
         "citations": {"answers_without_citation": sum(1 for s in answered if s.cited == 0),
                       "answers_with_invalid_citation": sum(1 for s in answered if s.invalid > 0),
                       "answers": len(answered)},
+        "verification": verification_summary(scores),
     }
+
+
+def verification_summary(scores: list[AnswerScore]) -> dict:
+    """Evidence format only: how many answers had every citation backed by a real quote. Empty for the prose format."""
+    checked = [s for s in scores if s.verified is not None]
+    return {"answers_checked": len(checked), "fully_verified": sum(bool(s.verified) for s in checked),
+            "claims": sum(s.claims for s in checked), "claims_verified": sum(s.claims_verified for s in checked),
+            "with_fabricated_quote": sum(1 for s in checked if s.fabricated > 0),
+            "near_misses": sum(s.near_misses for s in checked),
+            "cited_gold_and_verified": sum(1 for s in checked if s.cited_gold and s.verified),
+            "cited_gold_not_verified": sum(1 for s in checked if s.cited_gold and not s.verified),
+            "format_errors": sum(s.format_error for s in scores)}
 
 
 def report(summary: dict) -> str:
     nc, an, gr, gm, ci = (summary[k] for k in ("not_covered", "answerable", "gold_retrieved", "gold_missed", "citations"))
-    return "\n".join([
+    lines = [
         f"{summary['questions']} questions ({an['n']} answerable, {nc['n']} not covered)",
         "",
         f"not covered       abstained on {nc['abstained']} of {nc['n']}",
@@ -99,17 +127,34 @@ def report(summary: dict) -> str:
         f"(grounded but wrong), {gm['abstained']} abstained",
         f"citations         {ci['answers_without_citation']} of {ci['answers']} answers cite nothing, "
         f"{ci['answers_with_invalid_citation']} cite a passage that was never sent",
-    ])
+    ]
+    v = summary.get("verification") or {}
+    if v.get("answers_checked") or v.get("format_errors"):
+        lines += [f"quotes            {v['fully_verified']} of {v['answers_checked']} answers fully verified; "
+                  f"{v['with_fabricated_quote']} contain a quote not found in its passage "
+                  f"({v['near_misses']} near misses); {v['format_errors']} unreadable replies",
+                  f"                  claims: {v['claims_verified']} of {v['claims']} backed by a quote found in their passage",
+                  f"                  of the answers that cited a gold section: {v['cited_gold_and_verified']} verified, "
+                  f"{v['cited_gold_not_verified']} not"]
+    return "\n".join(lines)
 
 
 def run(questions: list[Question], retriever, chat: Chat, on_answer=None, tracer=NULL_TRACER,
-        tags: dict | None = None) -> list[AnswerScore]:
-    """Answer every question through the traced pipeline, so each one leaves a trace tagged with its question id."""
+        tags: dict | None = None, skipped: list[str] | None = None) -> list[AnswerScore]:
+    """Answer every question through the traced pipeline, so each one leaves a trace tagged with its question id.
+
+    A question whose model call times out is skipped (its id goes into `skipped`) so one stall cannot lose a long run."""
     scores = []
     for n, q in enumerate(questions, start=1):
-        answer = answer_question(q.question, retriever, chat, tracer,
-                                 tags={"source": "answer_eval", "question_id": q.id, "question_type": q.type,
-                                       **(tags or {})})
+        try:
+            answer = answer_question(q.question, retriever, chat, tracer,
+                                     tags={"source": "answer_eval", "question_id": q.id, "question_type": q.type,
+                                           **(tags or {})})
+        except ModelTimeout as exc:
+            if skipped is not None:
+                skipped.append(q.id)
+            print(f"{n:>3}/{len(questions)} {q.id} [{q.type}] SKIPPED: {exc}", flush=True)
+            continue
         scores.append(score_answer(q, answer))
         if on_answer:
             on_answer(n, len(questions), q, answer, scores[-1])
@@ -148,12 +193,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{n:>3}/{total} {q.id} [{q.type}] {flag}  retrieved_gold={score.retrieved_gold} cited_gold={score.cited_gold}",
               flush=True)
         log.write(json.dumps({"id": q.id, "question": q.question, "answer": answer.text,
+                              "claims": [{"claim": c.text, "passage": c.passage, "quote": c.quote} for c in answer.claims],
                               "sources": [h.chunk.chunk_id for h in answer.hits]}, ensure_ascii=False) + "\n")
 
     print(f"setup {setup.name}: {setup.retriever}, {setup.strategy}/{setup.variant}, k={setup.k}, llm {setup.llm}")
     try:
-        scores = run(questions, retriever, OllamaChat(model=setup.llm), on_answer,
-                     tracer=NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES), tags={"llm": setup.llm})
+        skipped: list[str] = []
+        scores = run(questions, retriever, OllamaChat.from_setup(setup), on_answer,
+                     tracer=NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES), tags={"llm": setup.llm},
+                     skipped=skipped)
     except Exception as exc:
         print(f"ERROR: {exc}\nIs Ollama running, and was `ollama pull {setup.llm}` done?")
         return 1
@@ -161,7 +209,11 @@ def main(argv: list[str] | None = None) -> int:
         log.close()
 
     summary = summarize(scores)
+    summary["skipped_after_timeout"] = skipped
     print("\n" + report(summary))
+    if skipped:
+        print(f"\nSKIPPED {len(skipped)} question(s) after a model timeout: {', '.join(skipped)}  "
+              f"(rerun them with --ids {','.join(skipped)})")
     print(f"\nanswers written to {answers_path.name} (kept out of Git)")
     if args.save:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)

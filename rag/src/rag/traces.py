@@ -21,7 +21,9 @@ from rag.tracing import DEFAULT_TRACES, read_traces
 
 SHOWN_ATTRIBUTES = ("method", "text", "k", "pool", "candidates", "chunk_ids", "scores", "from_rank", "cited",
                     "invalid_citations", "abstained", "cited_chunks", "model", "prompt_tokens", "output_tokens",
-                    "total_ms", "prompt_chars", "dimensions")
+                    "total_ms", "prompt_chars", "dimensions", "answer_format", "format_error", "fully_verified",
+                    "fabricated_quotes", "near_misses", "claim_status",
+                    "verification_reason")
 FULL_ATTRIBUTES = ("messages", "output")
 
 

@@ -84,3 +84,57 @@ def test_the_closed_book_path_has_no_retrieval_spans(tmp_path):
 def test_untraced_use_needs_no_tracer():
     answer = answer_question("q", make_retriever(k=1), lambda messages: "ok [1]")      # a plain function, no last_stats
     assert answer.text == "ok [1]"
+
+
+class SchemaChat:
+    """A chat that accepts the `schema` argument, like OllamaChat, and returns a fixed JSON reply."""
+
+    def __init__(self, reply):
+        self.reply, self.last_stats, self.schema_seen = reply, {}, None
+
+    def __call__(self, messages, schema=None):
+        self.schema_seen = schema
+        return self.reply
+
+
+GOOD = ('{"claims": [{"claim": "It is here.", "passage": 1, "quote": "the quick brown fox jumps over the lazy dog"}],'
+        ' "not_covered": false}')
+FABRICATED = ('{"claims": [{"claim": "It is here.", "passage": 1, "quote": "a sentence that is nowhere in the passage at all"}],'
+              ' "not_covered": false}')
+
+
+def make_evidence_retriever():
+    retriever = make_retriever()
+    retriever.index.chunks[0].text = "Once upon a time the quick brown fox jumps over the lazy dog and runs away."
+    return Retriever(Setup(name="ev", k=2, answer_format="evidence"), retriever.index, retriever.embed)
+
+
+def test_the_evidence_format_sends_the_schema_and_records_a_verified_answer(tmp_path):
+    tracer = Tracer(tmp_path / "t.jsonl")
+    chat = SchemaChat(GOOD)
+    answer = answer_question("q", make_evidence_retriever(), chat, tracer)
+    assert chat.schema_seen is not None and answer.format == "evidence" and answer.text == "It is here. [1]"
+    verify = spans_of(read_traces(tmp_path / "t.jsonl")[0])["verify"]["attributes"]
+    assert verify["fully_verified"] is True and verify["fabricated_quotes"] == 0
+    assert verify["claim_status"] == ["verified"] and "all 1 claims" in verify["verification_reason"]
+
+
+def test_a_fabricated_quote_is_visible_in_the_trace(tmp_path):
+    tracer = Tracer(tmp_path / "t.jsonl")
+    answer_question("q", make_evidence_retriever(), SchemaChat(FABRICATED), tracer)
+    verify = spans_of(read_traces(tmp_path / "t.jsonl")[0])["verify"]["attributes"]
+    assert verify["fully_verified"] is False and verify["fabricated_quotes"] == 1
+    assert verify["verification_reason"] == "1 of 1 claims not verified: claim 1 (quote not found)"
+
+
+def test_an_unreadable_reply_is_recorded_not_crashed_on(tmp_path):
+    tracer = Tracer(tmp_path / "t.jsonl")
+    answer = answer_question("q", make_evidence_retriever(), SchemaChat("garbage"), tracer)
+    verify = spans_of(read_traces(tmp_path / "t.jsonl")[0])["verify"]["attributes"]
+    assert answer.format_error and verify["format_error"] and "fully_verified" not in verify
+
+
+def test_the_prose_format_never_sends_a_schema():
+    seen = []
+    answer_question("q", make_retriever(k=1), lambda messages: seen.append(messages) or "ok [1]")   # a chat with no schema parameter
+    assert len(seen) == 1

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from rag.chunk import STRATEGIES
 from rag.embed import DEFAULT_MODEL
-from rag.generate import DEFAULT_LLM
+from rag.generate import ANSWER_FORMATS, DEFAULT_LLM
 from rag.rerank import DEFAULT_RERANKER
 from rag.vectors import VARIANTS
 
@@ -45,6 +45,9 @@ class Setup:
     reranker: str = DEFAULT_RERANKER     # rerank: the cross-encoder model
     embedding_model: str = DEFAULT_MODEL
     llm: str = DEFAULT_LLM               # the model that writes answers
+    answer_format: str = "prose"         # prose: answer with [n] markers | evidence: the answer must also quote its proof
+    llm_timeout_s: float = 180.0         # give up waiting for the model after this many seconds
+    llm_max_tokens: int = 800            # longest answer the model may write (stops a repetition loop)
     note: str = ""
 
     def __post_init__(self) -> None:
@@ -55,7 +58,9 @@ class Setup:
         check(self.strategy in STRATEGIES, f"strategy must be one of {list(STRATEGIES)}, not {self.strategy!r}")
         check(self.variant in VARIANTS, f"variant must be one of {list(VARIANTS)}, not {self.variant!r}")
         check(self.first_stage in FIRST_STAGES, f"first_stage must be one of {FIRST_STAGES}, not {self.first_stage!r}")
+        check(self.answer_format in ANSWER_FORMATS, f"answer_format must be one of {ANSWER_FORMATS}, not {self.answer_format!r}")
         check(self.k >= 1 and self.pool >= 1 and self.rrf_k >= 1, "k, pool and rrf_k must be positive")
+        check(self.llm_timeout_s > 0 and self.llm_max_tokens >= 1, "llm_timeout_s and llm_max_tokens must be positive")
         check(self.retriever != "rerank" or self.pool >= self.k, f"pool ({self.pool}) must be at least k ({self.k}) to rerank")
 
     @property

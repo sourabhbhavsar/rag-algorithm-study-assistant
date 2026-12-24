@@ -46,8 +46,8 @@ The ingestion side (done in R0 and R1) turns the PDF into citable passages:
 | R3 | Retrieval evaluation and closed-book baseline | done (closed-book skipped on purpose) |
 | R4 | Tracing | done |
 | R5 | BM25, hybrid search and reranking | done |
-| R6 | Answers with verified citations | next |
-| R7 | Retrieval as an MCP tool | |
+| R6 | Answers with verified citations | done |
+| R7 | Retrieval as an MCP tool | next |
 | R8 | Agentic RAG: grading and rewriting | |
 | R9 | Caching | |
 | R10 | Injection test on retrieved text | |
@@ -334,6 +334,62 @@ Each milestone lists the files added, the major change, and a **Learning and con
 - **Name the experiment.** Putting a whole pipeline in a named, committed setup replaces a dozen flags, makes results reproducible, and lets `ask`, `evaluate` and `answer_eval` share one definition. Rejecting unknown fields stops a typo from quietly running the wrong experiment.
 - **Optional heavy dependencies.** The reranker needs PyTorch, so it is an extra (`pip install -e ".[rerank]"`) and the rest of the project works without it.
 
+### R6. Answers with verified citations
+- **Added:**
+  - `src/rag/verify.py`: a pure-code check, with no model. In the new "evidence" answer format every claim names a passage and gives an exact quote as proof, and this module tests whether the quote really appears in that passage. Each claim ends as `verified`, `quote_not_found`, `too_short`, `garbled` (a formula scrambled by PDF extraction) or `invalid_passage`, and one failed claim fails the whole answer with the reason stated. Failed quotes also get a fuzzy "near miss" score, so we can tell an invention from a copying slip.
+  - `src/rag/judge.py`: a judge model (`qwen2.5:14b`) that reads one (question, claim, quote) and answers two yes/no questions: is the quote relevant to the question, and does it state the claim. Code, not the model, turns the two answers into `supported`, `not_supported` or `irrelevant`.
+  - `src/rag/label_sample.py`: picks 20 claims for hand labelling, written to `labels.md` (what you fill in) and a separate key file (so the question type does not bias you). Only claims whose quote passed the existence check are sampled, including some answers to questions the book does not cover.
+  - `src/rag/judge_eval.py`: measures how often the judge agrees with the hand labels, with a confusion matrix and each disagreement, before anyone trusts its verdicts.
+  - `src/rag/judge_answers.py`: judges every claim of a whole evidence run and reports how much of it is really backed. Verdicts are cached, so a stopped run resumes.
+  - `tests/test_verify.py`, `test_judge.py`, `test_judge_answers.py`, `test_label_sample.py`: tests with a fake judge, plus new cases in the existing test files (296 tests in total, 68 new).
+- **Changed:**
+  - `src/rag/generate.py`: a second answer format, `evidence`. The model returns JSON claims (`claim`, `passage`, `quote`), and Ollama is given a JSON schema so the reply cannot be malformed. Code writes the `[n]` markers itself, so a model that forgets them cannot produce an uncited answer. `OllamaChat` now has a timeout and a maximum answer length, and raises `ModelTimeout` instead of waiting forever.
+  - `src/rag/pipeline.py`: the `verify` step runs the quote check for the evidence format and records the status of every claim in the trace.
+  - `src/rag/answer_eval.py`: scores verification (answers fully verified, claims verified, fabricated quotes, near misses, unreadable replies). A question whose model call times out is skipped and listed, so one stall cannot lose a long run.
+  - `src/rag/ask.py`: for the evidence format it prints `VERIFIED` or `NOT VERIFIED` with the reason, and each claim's status and quote.
+  - `src/rag/setups.py` and `eval/setups.json`: new fields `answer_format`, `llm_timeout_s` and `llm_max_tokens`, and two new setups, `rerank-evidence` and `vector-evidence`.
+  - `src/rag/rerank.py`: the reranker is pinned to the CPU, because on Apple Silicon PyTorch and Ollama both used the GPU and could stall each other.
+  - `src/rag/traces.py`: shows the new verification attributes.
+- **Major change:** an answer is no longer just text with `[1]` markers. Each claim carries an exact quote, code checks that the quote is in the cited passage, and a judge model (measured against hand labels) checks that the quote says what the claim says.
+- **Why:** R3 showed that a citation marker proves nothing: a model can cite a passage it never used, or invent a source. A quote that code can find in the book is something a model cannot fake cheaply, and where the check fails it says why.
+
+**Result** (`rerank` retrieval, 64 questions, `llama3.1:8b` answering):
+
+| | Prose citations (`rerank`) | Evidence format (`rerank-evidence`) |
+|---|---:|---:|
+| Answerable questions wrongly abstained | 2 | 0 |
+| Cited a gold section, of 57 where it was retrieved | 49 | 53 |
+| Not-covered questions abstained, of 6 | 5 | 4 |
+| Answers whose every quote is in its passage | not checkable | 26 of 60 |
+| Claims whose quote is in its passage | not checkable | 119 of 160 |
+| Answers with a quote not found in its passage | not checkable | 24 (20 claims were near misses) |
+
+| Judge outcome for the 160 claims | Claims |
+|---|---:|
+| supported (quote exists and states the claim) | 72 |
+| not supported (real, on topic, but does not state it) | 16 |
+| irrelevant (real, but does not help answer) | 31 |
+| quote not found in the passage | 41 |
+
+- **Only 13 of 60 answers were fully backed** by the book, even though 53 of 57 cited the right section. A citation to the right place is not the same as proof, and this is the gap R6 exists to show.
+- **Lots of real quotes still miss the point.** 31 claims quoted real text that did not help answer the question, and the judge flagged 3 of the 5 claims in answers to questions the book does not cover.
+- **A better prompt changed the picture a lot.** The first evidence prompt gave 16 of 61 answers fully verified from 237 claims. Asking for "as few claims as needed" gave 26 of 60 from 160, and it also made the model abstain more often on questions the book does not cover.
+- **The judge is only a hint.** It agreed with the hand labels on 13 of 20 items (65%; 15 of 20 with its first prompt), and its mistakes went both ways (3 too generous, 4 too strict). The labels came from Claude and Sourabh, not from experts, and 20 items is a very small test, so every judged count is approximate. `quote_not_found` is the only exact number, because code produces it.
+
+**Learning and concepts**
+- **A citation marker is not evidence.** `[2]` only says the model wants you to look at passage 2. Making it return an exact quote turns the claim into something code can test.
+- **Verify what code can verify, then say what it cannot.** An exact-substring check proves the words are in the passage. It cannot prove they support the claim or answer the question, so the check is strict, deterministic and honest about its limit.
+- **Strict matching, with the near miss recorded.** A fuzzy match would accept honest copying slips but also accept inventions. Strictness fails closed, and the stored similarity lets you see whether it rejects mostly slips (20 of the claims were close) before deciding to relax it.
+- **Why a judge model is needed at all.** A real but irrelevant quote passes the code check, so a second layer asks whether the quote is relevant and says what the claim says. Asking about one small item at a time is what makes a model judge usable.
+- **Two yes/no questions beat one three-way answer.** Splitting "relevant?" and "says the claim?" and letting code combine them removes the model's chance to blur the labels. Putting the short reason before each verdict makes it commit to a justification first.
+- **Measure the judge before trusting it.** Hand-label a sample, compute agreement and a confusion matrix, and read each disagreement. 65% on 20 items means "a hint to look at", and it is the reason the results above carry caveats.
+- **Do not let the grader see the answer key.** The question types and abstention flags are kept in a separate file while labelling, so the labeller is not nudged.
+- **Constrained output.** Giving Ollama a JSON schema means a small model cannot return malformed JSON (0 unreadable replies in 64), so the interesting failures are about content, not format.
+- **Let code write the formatting.** Citation markers are added by code from the claim's passage number, so the answer cannot be uncited by accident.
+- **Every LLM call needs a timeout and a length cap.** A stalled or looping model otherwise holds up a whole evaluation. A timed-out question is skipped and listed so it can be re-run.
+- **Prompt changes are experiments.** The same model gave very different verification rates under two prompts, so a result is only meaningful together with its prompt, and the earlier run (`answers-rerank-evidence-v1.json`) is kept for comparison.
+- **Hardware contention is a real bug source.** Two GPU users on one laptop (PyTorch and Ollama) can stall each other, and pinning the small model to the CPU fixed it.
+
 ---
 
 ## Getting started
@@ -365,7 +421,11 @@ python -m rag.evaluate --save          # recall@k and MRR for every setup in eva
 python -m rag.evaluate vector rerank --misses rerank   # compare setups; list what one still misses
 python -m rag.bm25 "Bellman-Ford running time" --explain   # keyword search and why it scored
 python -m rag.ask "how does edit distance work"   # answer with the default setup; add --setup NAME or --closed-book
-python -m rag.answer_eval --save       # score the grounded answers (needs a chat model such as llama3.1:8b)
+python -m rag.answer_eval --setup rerank-evidence --save   # score quote-backed answers (needs llama3.1:8b)
+python -m rag.ask "how does edit distance work" --setup rerank-evidence   # answer, then VERIFIED or NOT VERIFIED
+python -m rag.label_sample             # pick 20 claims to label by hand (writes data/derived/labels.md)
+python -m rag.judge_eval               # how often does the judge (qwen2.5:14b) agree with your labels?
+python -m rag.judge_answers            # judge every claim of the evidence run
 python -m rag.traces                   # the recent requests, one line each
 python -m rag.traces --id <id> --full  # replay one request: exact prompt, chunks, answer
 python -m rag.traces --stats           # time per step (p50, p95, max) and token totals
@@ -398,6 +458,11 @@ rag/
     retrieval.py  builds a retriever from a setup
     generate.py   grounded and closed-book answers, and reading the citations back
     answer_eval.py scores grounded answers with checks that code can do
+    verify.py     checks each claim's quote is really in the passage it cites
+    judge.py      judge model: does the quote say what the claim says?
+    judge_eval.py how often the judge agrees with the hand labels
+    judge_answers.pyjudges every claim of an evidence run
+    label_sample.pypicks claims for hand labelling
     ask.py        ask the book a question from the command line
     tracing.py    trace and span recorder, one JSON line per request
     pipeline.py   the traced online path: embed, retrieve, prompt, generate, verify

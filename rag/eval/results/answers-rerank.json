@@ -1,0 +1,692 @@
+{
+ "setup": {
+  "name": "rerank",
+  "retriever": "rerank",
+  "strategy": "structure",
+  "variant": "plain",
+  "exercises": false,
+  "k": 5,
+  "pool": 20,
+  "rrf_k": 60,
+  "first_stage": "vector",
+  "bm25_breadcrumb": true,
+  "rerank_breadcrumb": true,
+  "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+  "embedding_model": "nomic-embed-text",
+  "llm": "llama3.1:8b",
+  "llm_timeout_s": 180.0,
+  "llm_max_tokens": 800,
+  "note": "Top 20 vector candidates re-sorted by a cross-encoder. Best top-5 coverage in R5."
+ },
+ "summary": {
+  "questions": 64,
+  "not_covered": {
+   "n": 6,
+   "abstained": 5,
+   "abstain_rate": 0.8333333333333334
+  },
+  "answerable": {
+   "n": 58,
+   "wrongly_abstained": 2
+  },
+  "gold_retrieved": {
+   "n": 57,
+   "abstained": 2,
+   "cited_gold": 49,
+   "cited_gold_rate": 0.8596491228070176
+  },
+  "gold_missed": {
+   "n": 1,
+   "confident_answers": 1,
+   "abstained": 0
+  },
+  "citations": {
+   "answers_without_citation": 0,
+   "answers_with_invalid_citation": 1,
+   "answers": 57
+  },
+  "skipped_after_timeout": []
+ },
+ "per_question": [
+  {
+   "id": "q01",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q02",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q03",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q04",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q05",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q06",
+   "type": "definition",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q07",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q08",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q09",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q10",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q11",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q12",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q13",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q14",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q15",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q16",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q17",
+   "type": "steps",
+   "covered": true,
+   "abstained": false,
+   "cited": 5,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q18",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q19",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q20",
+   "type": "runtime",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q21",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q22",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q23",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q24",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q25",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": true,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q26",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 1,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q27",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 5,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q28",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q29",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q30",
+   "type": "exact_term",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q31",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q32",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q33",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q34",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q35",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q36",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 3,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q37",
+   "type": "vague",
+   "covered": true,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q38",
+   "type": "vague",
+   "covered": true,
+   "abstained": false,
+   "cited": 4,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q39",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q40",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q41",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q42",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q43",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q44",
+   "type": "not_covered",
+   "covered": false,
+   "abstained": true,
+   "cited": 0,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q45",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q46",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q47",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q48",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q49",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q50",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q51",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": false,
+   "cited_gold": false
+  },
+  {
+   "id": "q52",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 4,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q53",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q54",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q55",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q56",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q57",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": false
+  },
+  {
+   "id": "q58",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q59",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q60",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q61",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q62",
+   "type": "why",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q63",
+   "type": "multi_section",
+   "covered": true,
+   "abstained": false,
+   "cited": 2,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  },
+  {
+   "id": "q64",
+   "type": "paraphrase",
+   "covered": true,
+   "abstained": false,
+   "cited": 1,
+   "invalid": 0,
+   "retrieved_gold": true,
+   "cited_gold": true
+  }
+ ]
+}

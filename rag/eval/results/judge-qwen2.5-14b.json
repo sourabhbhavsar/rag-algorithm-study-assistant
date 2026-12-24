@@ -1,0 +1,107 @@
+{
+ "judge": "qwen2.5:14b",
+ "agreement": 0.65,
+ "confusion": {
+  "supported": {
+   "supported": 8,
+   "irrelevant": 1,
+   "not_supported": 1
+  },
+  "not_supported": {
+   "irrelevant": 2,
+   "supported": 1
+  },
+  "irrelevant": {
+   "supported": 2,
+   "irrelevant": 5
+  }
+ },
+ "recall": {
+  "supported": 0.8,
+  "not_supported": 0.0,
+  "irrelevant": 0.7142857142857143
+ },
+ "per_item": {
+  "L01": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L02": {
+   "label": "irrelevant",
+   "judge": "supported"
+  },
+  "L03": {
+   "label": "irrelevant",
+   "judge": "irrelevant"
+  },
+  "L04": {
+   "label": "supported",
+   "judge": "irrelevant"
+  },
+  "L05": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L06": {
+   "label": "irrelevant",
+   "judge": "irrelevant"
+  },
+  "L07": {
+   "label": "not_supported",
+   "judge": "irrelevant"
+  },
+  "L08": {
+   "label": "irrelevant",
+   "judge": "supported"
+  },
+  "L09": {
+   "label": "not_supported",
+   "judge": "supported"
+  },
+  "L10": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L11": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L12": {
+   "label": "not_supported",
+   "judge": "irrelevant"
+  },
+  "L13": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L14": {
+   "label": "irrelevant",
+   "judge": "irrelevant"
+  },
+  "L15": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L16": {
+   "label": "irrelevant",
+   "judge": "irrelevant"
+  },
+  "L17": {
+   "label": "irrelevant",
+   "judge": "irrelevant"
+  },
+  "L18": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L19": {
+   "label": "supported",
+   "judge": "supported"
+  },
+  "L20": {
+   "label": "supported",
+   "judge": "not_supported"
+  }
+ },
+ "labelled_by": "Claude, with Sourabh on L01, L02, L03, L14, L17"
+}

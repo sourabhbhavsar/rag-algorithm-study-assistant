@@ -23,6 +23,7 @@ from rag.search import snippet
 from rag.setups import get_setup
 from rag.store import open_db
 from rag.tracing import DEFAULT_TRACES, NULL_TRACER, Tracer
+from rag.verify import verify_answer
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -37,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     setup = None
     try:
         setup = get_setup(args.setup)
-        chat = OllamaChat(model=setup.llm)
+        chat = OllamaChat.from_setup(setup)
         tracer = NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES)
         if args.closed_book:
             answer = answer_without_book(args.question, chat, tracer, tags={"source": "ask", "setup": setup.name})
@@ -64,6 +65,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n  WARNING: cited passage number(s) {answer.invalid_citations} were never in the prompt")
         if not answer.cited and not answer.abstained:
             print("\n  WARNING: the answer cites nothing")
+        if answer.format == "evidence" and not answer.abstained:
+            if answer.format_error:
+                print(f"\n  WARNING: the reply could not be read: {answer.format_error}")
+            else:
+                check = verify_answer(answer)
+                print(f"\nquote check: {'VERIFIED' if check.fully_verified else 'NOT VERIFIED'}: {check.reason}")
+                for i, c in enumerate(check.claims, start=1):
+                    hint = f" (closest match {c.near_miss:.0%})" if c.near_miss is not None else ""
+                    print(f"  claim {i} [{c.passage}] {c.status}{hint}\n"
+                          f"      claim: {snippet(c.claim, 110)}\n      quote: \"{snippet(c.quote, 110)}\"")
     if tracer.last_trace_id:
         print(f"\ntrace {tracer.last_trace_id}   (python -m rag.traces --id {tracer.last_trace_id})")
     return 0
