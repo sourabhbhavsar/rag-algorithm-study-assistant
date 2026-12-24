@@ -51,6 +51,7 @@ class Setup:
     embedding_model: str = DEFAULT_MODEL
     llm: str = DEFAULT_LLM               # the model that writes answers
     answer_format: str = "prose"         # prose: answer with [n] markers | evidence: the answer must also quote its proof
+    use_cache: bool = True               # replay identical model and embedding calls from data/derived/cache/ (rag.cache)
     llm_timeout_s: float = 180.0         # give up waiting for the model after this many seconds
     llm_max_tokens: int = 800            # longest answer the model may write (stops a repetition loop)
     note: str = ""

@@ -9,7 +9,7 @@
 ![NumPy](https://img.shields.io/badge/vectors-NumPy-013243?logo=numpy&logoColor=white)
 ![SQLite](https://img.shields.io/badge/chunk%20store-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-R8%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R9%20of%20R12-blue)
 
 *Everything runs on your machine. The book and anything derived from it stay out of Git.*
 
@@ -64,7 +64,7 @@ The ingestion side (R0 and R1) turns the PDF into citable passages:
 | R6 | Answers with verified citations | ✅ |
 | R7 | Retrieval as an MCP tool | ⏳ next |
 | R8 | Agentic RAG: grading and rewriting | ✅ |
-| R9 | Caching | ⏳ |
+| R9 | Caching | ✅ |
 | R10 | Injection test on retrieved text | ⏳ |
 | R11 | OpenSearch comparison | ⏳ |
 | R12 | Gradio demo (optional) | ⏳ |
@@ -437,6 +437,39 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **More model calls, more latency.** Each rewrite is a further round of model calls, so corrective retrieval pays for itself only if it fixes enough questions. The numbers above are the check, and R9's caching is partly about getting this cost back.
 - **A better component can leave little to improve.** Reranking had already fixed most retrieval misses, so the gain from rewriting was one question. A technique can be right and still add little on a given book.
 
+### R9. Caching
+- **Added:**
+  - `rag/src/rag/cache.py`: a persistent cache for the two slow, deterministic things the system does, calling a model and embedding text. Storage is the `diskcache` library (SQLite-backed, with a size limit, least-recently-used eviction and hit and miss counters). What is ours is the part no library can know: what to cache and what the key is. `CachedChat` wraps any chat function, so whole answers, the grader and the rewriter are all cached by the same code. `CachedEmbed` embeds each distinct text once per model. `python -m rag.cache stats` shows what is stored and `clear` empties it.
+  - `rag/tests/test_cache.py`: 14 new tests (328 in total). They check that the key depends on every input and nothing else, that entries survive a restart and can expire, that a changed prompt, schema, model or token cap misses instead of going stale, that a random model is never cached, and that a failed call is never stored.
+- **Changed:**
+  - `rag/src/rag/setups.py`: new `use_cache` field (on by default), so an experiment can turn the cache off, for example to time the real model.
+  - `rag/src/rag/retrieval.py`, `rag/src/rag/ask.py` and `rag/src/rag/answer_eval.py`: build their chat model and embedder through `make_chat` and `make_embed`, so every command is cached the same way. `answer_eval` prints a one-line hit rate at the end of a run, and `ask` says when a reply came from the cache and how long the model originally took.
+  - `rag/src/rag/traces.py`: shows `cache_hit` and `original_total_ms`, so a trace never passes a cached reply off as a fast model.
+  - `rag/pyproject.toml`: `diskcache` joins the dependencies.
+- **Major change:** a model call or an embedding that has already been made with exactly the same inputs is now replayed from disk instead of recomputed.
+- **Why:** R4's traces showed that generation is almost all the latency (a median of 6.8 s, against under 1 ms for retrieval), and R6 and R8 added more model calls for grading, rewriting and judging. Re-running an evaluation to change one thing was paying for every unchanged call again.
+
+**Result** (one question, run twice with `python -m rag.ask`, setup `rerank`):
+
+| | First run | Second run |
+|---|---:|---:|
+| The model's reply | 6,303 ms | from the cache |
+| Whole command | 14.3 s | 6.6 s |
+
+The remaining 6.6 s of the second run is Python and the reranker model starting up, not the answer. This is one question timed once, so read it as a demonstration, not a benchmark.
+
+**Learning and concepts**
+- **Cache at the boundary where the inputs fully determine the output.** A model call at temperature 0 is a function of the model, the settings, the exact messages and the output schema. If the key is a hash of all of those, any change makes a new key.
+- **A key that covers every input removes the hard part.** Cache invalidation is famously difficult, but here there is no invalidation logic to get wrong: changing the prompt, the passages, the model or the schema simply misses. A test locks this in.
+- **Only cache what is deterministic.** A reply from a model with a temperature above 0 is not the answer, it is one possible answer, so it is never cached. A failed or empty call is not stored either.
+- **One wrapper caches everything.** The answerer, the grader and the rewriter are all just chat calls, so one `CachedChat` covers the whole pipeline. This is the wrap-do-not-rewrite pattern again, after the null tracer and the corrective retriever.
+- **Use a library for storage, write the policy yourself.** `diskcache` gives safe concurrent access, size limits, eviction and expiry. The decisions that matter, what to cache and what the key is, are specific to this system.
+- **A cache must not lie in the traces.** A hit records `cache_hit` and the original time, and the measured time is the time of the lookup, so latency numbers from R4's `--stats` are not quietly polluted by replays.
+- **What is deliberately not handled.** If `ollama pull` changes the weights behind a model name, the key does not change, so the cache has to be cleared by hand. Semantic caching, which returns the answer to a near-duplicate question, is skipped on purpose because a wrong hit would return another question's answer.
+- **The cache holds the prompts, so it holds book text.** It lives in `data/derived/cache/` and stays out of Git, for the same reason the traces do.
+- **Caching changes how you work as much as how fast it runs.** Re-running an evaluation after changing one setting now pays only for what changed, which makes experiments cheap enough to repeat. It also means a timing run must turn the cache off, which is what `use_cache` is for.
+- **Chunk vectors were already cached.** They are stored in SQLite under a hash since R2, so only the question's embedding needed this layer.
+
 ---
 
 ## 🚀 Getting started
@@ -472,13 +505,14 @@ python -m rag.ask "how does edit distance work"   # answer with the default setu
 python -m rag.answer_eval --setup rerank-evidence --save   # score quote-backed answers (needs llama3.1:8b)
 python -m rag.ask "how does edit distance work" --setup rerank-evidence   # answer, then VERIFIED or NOT VERIFIED
 python -m rag.answer_eval --setup rerank-retry --save   # grade the passages, rewrite the question if they are poor
+python -m rag.cache stats                # what the model and embedding cache holds (clear to empty it)
 python -m rag.label_sample             # pick 20 claims to label by hand (writes data/derived/labels.md)
 python -m rag.judge_eval               # how often does the judge (qwen2.5:14b) agree with your labels?
 python -m rag.judge_answers            # judge every claim of the evidence run
 python -m rag.traces                   # the recent requests, one line each
 python -m rag.traces --id <id> --full  # replay one request: exact prompt, chunks, answer
 python -m rag.traces --stats           # time per step (p50, p95, max) and token totals
-pytest                                 # 314 tests, no Ollama or real book needed
+pytest                                 # 328 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout
@@ -514,6 +548,7 @@ pytest                                 # 314 tests, no Ollama or real book neede
     │   ├── judge_answers.py    # judges every claim of an evidence run
     │   ├── label_sample.py     # picks claims for hand labelling
     │   ├── corrective.py       # grades the passages and rewrites the question if they are poor
+    │   ├── cache.py            # disk cache for model replies and query embeddings
     │   ├── ask.py              # ask the book a question from the command line
     │   ├── tracing.py          # trace and span recorder, one JSON line per request
     │   ├── pipeline.py         # the traced online path: embed, retrieve, prompt, generate, verify

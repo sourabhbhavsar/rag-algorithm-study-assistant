@@ -13,10 +13,9 @@ from __future__ import annotations
 
 import argparse
 import sys
-from functools import partial
 
-from rag.embed import ollama_embed
-from rag.generate import OllamaChat, grounded_messages
+from rag.cache import make_chat, make_embed
+from rag.generate import grounded_messages
 from rag.pipeline import answer_question, answer_without_book
 from rag.retrieval import build_retriever
 from rag.search import snippet
@@ -38,12 +37,12 @@ def main(argv: list[str] | None = None) -> int:
     setup = None
     try:
         setup = get_setup(args.setup)
-        chat = OllamaChat.from_setup(setup)
+        chat = make_chat(setup)
         tracer = NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES)
         if args.closed_book:
             answer = answer_without_book(args.question, chat, tracer, tags={"source": "ask", "setup": setup.name})
         else:
-            retriever = build_retriever(setup, open_db(), partial(ollama_embed, model=setup.embedding_model))
+            retriever = build_retriever(setup, open_db(), make_embed(setup))
             answer = answer_question(args.question, retriever, chat, tracer, tags={"source": "ask"})
             if args.show_prompt:
                 for m in grounded_messages(args.question, answer.hits):
@@ -81,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
                     hint = f" (closest match {c.near_miss:.0%})" if c.near_miss is not None else ""
                     print(f"  claim {i} [{c.passage}] {c.status}{hint}\n"
                           f"      claim: {snippet(c.claim, 110)}\n      quote: \"{snippet(c.quote, 110)}\"")
+    if getattr(chat, "last_stats", {}).get("cache_hit"):
+        print(f"\n(the model's reply came from the cache; it originally took {chat.last_stats.get('original_total_ms')} ms)")
     if tracer.last_trace_id:
         print(f"\ntrace {tracer.last_trace_id}   (python -m rag.traces --id {tracer.last_trace_id})")
     return 0

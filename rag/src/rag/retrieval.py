@@ -51,10 +51,10 @@ def build_retriever(setup: Setup, con: sqlite3.Connection, embed, scorers: dict 
     model that grades and rewrites (default: the setup's own `llm`)."""
     retriever = _build_base(setup, con, embed, scorers)
     if setup.max_retries > 0:
+        from rag.cache import make_chat
         from rag.corrective import CorrectiveRetriever, table_of_contents
-        from rag.generate import OllamaChat
         contents = table_of_contents(load_chunks(con, setup.strategy)) if setup.rewrite_with_contents else ""
-        return CorrectiveRetriever(retriever, chat or OllamaChat.from_setup(setup), contents)
+        return CorrectiveRetriever(retriever, chat or make_chat(setup), contents)
     return retriever
 
 

@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 # pypdf: reads the PDF (R0 probe; R1 compares it with other extractors).
 # ollama: talks to the local embedding and answer models.
 # numpy: vectors and cosine similarity.
-dependencies = ["pypdf>=5", "ollama", "numpy"]
+dependencies = ["pypdf>=5", "ollama", "numpy", "diskcache"]
 
 [project.optional-dependencies]
 # reportlab only builds the tiny PDF used by the tests, so the tests never need the real book.

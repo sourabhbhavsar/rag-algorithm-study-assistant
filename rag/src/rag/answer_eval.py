@@ -23,13 +23,12 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 
-from rag.embed import ollama_embed
+from rag.cache import default_cache, make_chat, make_embed, report as cache_report
 from rag.evalset import DEFAULT_QUESTIONS, Question, load_questions
 from rag.evaluate import sections_of
-from rag.generate import Answer, Chat, ModelTimeout, OllamaChat
+from rag.generate import Answer, Chat, ModelTimeout
 from rag.pipeline import answer_question
 from rag.retrieval import build_retriever
 from rag.setups import get_setup
@@ -200,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
             if not questions:
                 print(f"no questions match {args.ids!r}")
                 return 1
-        retriever = build_retriever(setup, open_db(), partial(ollama_embed, model=setup.embedding_model))
+        retriever = build_retriever(setup, open_db(), make_embed(setup))
     except (LookupError, RuntimeError, ValueError) as exc:
         print(exc)
         return 1
@@ -221,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"setup {setup.name}: {setup.retriever}, {setup.strategy}/{setup.variant}, k={setup.k}, llm {setup.llm}")
     try:
         skipped: list[str] = []
-        scores = run(questions, retriever, OllamaChat.from_setup(setup), on_answer,
+        scores = run(questions, retriever, make_chat(setup), on_answer,
                      tracer=NULL_TRACER if args.no_trace else Tracer(DEFAULT_TRACES), tags={"llm": setup.llm},
                      skipped=skipped)
     except Exception as exc:
@@ -233,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = summarize(scores)
     summary["skipped_after_timeout"] = skipped
     print("\n" + report(summary))
+    print(cache_report(default_cache().counts() if setup.use_cache else {}))
     if skipped:
         print(f"\nSKIPPED {len(skipped)} question(s) after a model timeout: {', '.join(skipped)}  "
               f"(rerun them with --ids {','.join(skipped)})")
