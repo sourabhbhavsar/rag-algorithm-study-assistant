@@ -9,7 +9,7 @@ Pass a `Tracer` to record it; the default records nothing.
 """
 from __future__ import annotations
 
-from rag.generate import (EVIDENCE_SCHEMA, Answer, Chat, answer_from_reply, closed_book_messages,
+from rag.generate import (EVIDENCE_SCHEMA, NOT_COVERED, Answer, Chat, answer_from_reply, closed_book_messages,
                           grounded_messages)
 from rag.tracing import NULL_TRACER
 from rag.verify import verify_answer
@@ -27,6 +27,16 @@ def answer_question(question: str, retriever, chat: Chat, tracer=NULL_TRACER, ta
             **(tags or {})}
     with tracer.trace(**tags):
         hits = retriever.retrieve(question, tracer=tracer)
+
+        outcome = getattr(retriever, "last_outcome", None)          # set by a corrective retriever, else absent
+        rounds = outcome.rounds if outcome else 0
+        gave_up = bool(outcome and outcome.gave_up)
+        if gave_up and setup.abstain_when_unsure:
+            # The grader judged the passages insufficient after every retry: do not write an answer from them.
+            with tracer.span("generate") as span:
+                span.set(skipped="the retrieved passages were judged insufficient", rounds=rounds)
+            return Answer(question, NOT_COVERED, hits, "grounded", format=setup.answer_format,
+                          retrieval_rounds=rounds, gave_up=True)
 
         evidence_format = setup.answer_format == "evidence"
         with tracer.span("build_prompt") as span:
@@ -50,6 +60,7 @@ def answer_question(question: str, retriever, chat: Chat, tracer=NULL_TRACER, ta
                     span.set(fully_verified=check.fully_verified, fabricated_quotes=check.fabricated,
                              near_misses=check.near_misses, claim_status=report["claim_status"],
                              verification_reason=check.reason, checks=report["checks"])
+    answer.retrieval_rounds, answer.gave_up = rounds, gave_up
     return answer
 
 

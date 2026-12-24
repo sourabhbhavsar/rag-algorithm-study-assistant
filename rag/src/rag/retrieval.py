@@ -44,8 +44,21 @@ class Retriever:
         return hits
 
 
-def build_retriever(setup: Setup, con: sqlite3.Connection, embed, scorers: dict | None = None) -> Retriever:
-    """Load what the setup needs from the store. `scorers` caches reranker models so several setups share one."""
+def build_retriever(setup: Setup, con: sqlite3.Connection, embed, scorers: dict | None = None, chat=None):
+    """Load what the setup needs from the store. `scorers` caches reranker models so several setups share one.
+
+    With `max_retries` above 0 the retriever is wrapped in the grade-and-retry loop (rag.corrective); `chat` is the
+    model that grades and rewrites (default: the setup's own `llm`)."""
+    retriever = _build_base(setup, con, embed, scorers)
+    if setup.max_retries > 0:
+        from rag.corrective import CorrectiveRetriever, table_of_contents
+        from rag.generate import OllamaChat
+        contents = table_of_contents(load_chunks(con, setup.strategy)) if setup.rewrite_with_contents else ""
+        return CorrectiveRetriever(retriever, chat or OllamaChat.from_setup(setup), contents)
+    return retriever
+
+
+def _build_base(setup: Setup, con: sqlite3.Connection, embed, scorers: dict | None) -> Retriever:
     chunks = load_chunks(con, setup.strategy)
     if not chunks:
         raise LookupError(f"No chunks for {setup.strategy!r}. Run: python -m rag.ingest --strategy {setup.strategy}")

@@ -49,6 +49,23 @@
     "vector-evidence": {
       "answer_format": "evidence",
       "note": "The vector baseline with the quote-backed answer format."
+    },
+    "rerank-retry": {
+      "retriever": "rerank",
+      "max_retries": 2,
+      "note": "The rerank setup plus corrective retrieval (R8): a grader checks that the passages are about the question's subject and, if not, the question is rewritten into book-style queries, up to two times. The answer model always gets the passages."
+    },
+    "rerank-retry-abstain": {
+      "retriever": "rerank",
+      "max_retries": 2,
+      "abstain_when_unsure": true,
+      "note": "As rerank-retry, but if the grader still says no after the retries the answer is NOT COVERED without asking the model. With the first, strict grader this lost 7 answerable questions and gained no not-covered ones."
+    },
+    "rerank-retry-toc": {
+      "retriever": "rerank",
+      "max_retries": 2,
+      "rewrite_with_contents": true,
+      "note": "Corrective retrieval where the rewriter also sees the book's table of contents, so it can use the book's own section titles instead of guessing its vocabulary."
     }
   }
 }

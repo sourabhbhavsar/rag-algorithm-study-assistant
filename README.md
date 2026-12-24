@@ -9,7 +9,7 @@
 ![NumPy](https://img.shields.io/badge/vectors-NumPy-013243?logo=numpy&logoColor=white)
 ![SQLite](https://img.shields.io/badge/chunk%20store-SQLite-003B57?logo=sqlite&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)
-![Status](https://img.shields.io/badge/progress-R6%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R8%20of%20R12-blue)
 
 *Everything runs on your machine. The book and anything derived from it stay out of Git.*
 
@@ -63,7 +63,7 @@ The ingestion side (R0 and R1) turns the PDF into citable passages:
 | R5 | BM25, hybrid search and reranking | ✅ |
 | R6 | Answers with verified citations | ✅ |
 | R7 | Retrieval as an MCP tool | ⏳ next |
-| R8 | Agentic RAG: grading and rewriting | ⏳ |
+| R8 | Agentic RAG: grading and rewriting | ✅ |
 | R9 | Caching | ⏳ |
 | R10 | Injection test on retrieved text | ⏳ |
 | R11 | OpenSearch comparison | ⏳ |
@@ -395,6 +395,48 @@ Each milestone lists the **files added**, the **files changed**, the **major cha
 - **Prompt changes are experiments.** The same model gave very different verification rates under two prompts, so a result is only meaningful together with its prompt, and the earlier run (`answers-rerank-evidence-v1.json`) is kept for comparison.
 - **Hardware contention is a real bug source.** Two GPU users on one laptop (PyTorch and Ollama) can stall each other, and pinning the small model to the CPU fixed it.
 
+### R8. Agentic RAG: grading and rewriting
+- **Added:**
+  - `rag/src/rag/corrective.py`: a quality inspector around retrieval, with a bounded retry. After the first search a grader model reads the question and the top passages and says whether they are about the question's subject. If not, a rewriter turns the question into two short queries in the book's own vocabulary, each is searched, and all the rankings are merged with RRF and graded again. It stops after `max_retries` rewrites. Both helper calls fail open: a timeout or unreadable reply keeps the passages we have, and only an explicit "insufficient" after every retry counts as giving up. The rewriter can also be shown the book's table of contents, built from the stored chunks, so it can use real section titles.
+  - `rag/tests/test_corrective.py`: 18 new tests (314 in total), with fake models. They cover grade and query parsing, no retry when the first search is good, rewriting only after a "no", the retry limit, repeated queries being dropped, timeouts failing open, and what the trace records.
+- **Changed:**
+  - `rag/src/rag/retrieval.py`: `build_retriever` wraps the retriever in the grade-and-retry loop when a setup has `max_retries` above 0. The wrapper has the same `retrieve` call, so nothing downstream changes.
+  - `rag/src/rag/setups.py` and `rag/eval/setups.json`: new fields `max_retries`, `rewrite_with_contents` and `abstain_when_unsure`, and three new setups, `rerank-retry`, `rerank-retry-abstain` and `rerank-retry-toc`.
+  - `rag/src/rag/pipeline.py`: reads what the retry loop did. If the grader gave up and the setup says `abstain_when_unsure`, the answer is NOT COVERED and the answering model is never called. Otherwise the model still gets the passages.
+  - `rag/src/rag/generate.py`: `Answer` records how many rewrites were needed and whether the grader gave up.
+  - `rag/src/rag/answer_eval.py`: reports how many questions needed a rewrite, how many then had a gold section, and whether the grader's "no" was right (not covered) or wrong (answerable). `rag/src/rag/ask.py` says when a rewrite happened or the grader was not satisfied, and `rag/src/rag/traces.py` shows the new `grade` and `rewrite` attributes.
+- **Major change:** retrieval can now judge its own results and try again, instead of always handing the answering model whatever the first search returned.
+- **Why:** vector search and reranking cannot bridge a vocabulary gap, such as "tasks must wait for others" versus the book's "topological sort" (see R3). A model that knows the book's vocabulary can write the query the book would answer. Grading before any answer is written means a bad search costs one cheap call, not a wrong answer.
+
+**Result** (`rerank` retrieval, 64 questions, `llama3.1:8b` for answering, grading and rewriting):
+
+| | `rerank` (no retry) | `rerank-retry` (final grader) | First, strict grader, abstaining |
+|---|---:|---:|---:|
+| Questions the grader sent back for a rewrite | 0 | 8 | 21 |
+| Answerable questions with a gold section retrieved, of 58 | 57 | **58** | 58 |
+| Cited a gold section | 49 | 50 | 43 |
+| Answerable questions wrongly abstained | 2 | 2 | **9** |
+| Not-covered questions abstained, of 6 | 5 | 5 | 5 |
+| Grader said no after every retry | n/a | 6 (4 not covered, 2 answerable) | 14 (5 not covered, 9 answerable) |
+
+- **Rewriting fixed the one retrieval miss.** All 4 answerable questions that needed a rewrite then had their gold section in the top 5, and the one confidently wrong answer from missed retrieval is gone. The gain is small, one more cited gold section out of 58, because reranking had already left little to fix.
+- **The first grader was too strict, and a strict grader is worse than none.** It sent 21 questions back and, because the answer step said NOT COVERED whenever it still said no, it lost 7 answerable questions and gained no uncovered ones (cited gold 49 down to 43). I rewrote its prompt to "when unsure, answer true", which cut the retries to 8, and made abstaining a separate switch (`abstain_when_unsure`) that is off by default.
+- **The final grader's "no" is a decent signal, though it is unused.** It said no on 4 of the 6 uncovered questions and 2 of 58 answerable ones. I did not run a version that abstains on it, so I cannot say yet whether using it would help.
+- **`rerank-retry-toc` has no saved result yet.** The setup exists, but I have not scored it.
+- **Cost.** A question that is retried costs a grade, a rewrite, up to four extra searches and another grade. In this run that was 14 rewrite rounds for 8 questions, and questions that were already fine cost only one grading call.
+
+**Learning and concepts**
+- **Agentic RAG is a loop with a stopping rule.** Retrieve, grade, and if the grade is bad rewrite and retrieve again, with a hard cap on the retries so the pipeline always ends. This is corrective RAG: checking the passages before anything is written.
+- **Grade the evidence, not the answer.** Grading before generation is cheap and catches a bad search early. The grader only decides whether the right material is present, because the answer step is the one that writes and cites.
+- **Fail open on a helper's failure, fail closed on an explicit verdict.** A timeout or garbled reply is not a "no", so it keeps the passages (`sufficient` is `None`, not `False`). Only a clear "insufficient" after every retry counts, and in that case the code decides, not the model.
+- **A three-valued result.** Yes, no and "could not tell" are different, and treating "could not tell" as "no" would turn every glitch into an abstention.
+- **Query rewriting bridges the vocabulary gap.** The rewriter writes queries in the book's terms, and each one is searched. The rankings are merged with the same RRF as hybrid search, and a repeated query is dropped, so a retry cannot just do the same thing again.
+- **Give the rewriter the book's table of contents.** Instead of guessing the book's vocabulary, it can copy real section titles, with an instruction never to invent one.
+- **Strictness is a dial, and its cost is measured in your own questions.** An over-strict grader hurts: 9 answerable questions abstained instead of 2. The prompt, the retry limit and whether the grade can force an abstention are separate decisions, so they are separate settings.
+- **Wrap, do not rewrite.** `CorrectiveRetriever` has the same `retrieve` call as the plain retriever, so the pipeline, the evaluation and `ask` needed almost no change. This is the decorator pattern again, as with the null tracer.
+- **More model calls, more latency.** Each rewrite is a further round of model calls, so corrective retrieval pays for itself only if it fixes enough questions. The numbers above are the check, and R9's caching is partly about getting this cost back.
+- **A better component can leave little to improve.** Reranking had already fixed most retrieval misses, so the gain from rewriting was one question. A technique can be right and still add little on a given book.
+
 ---
 
 ## 🚀 Getting started
@@ -429,13 +471,14 @@ python -m rag.bm25 "Bellman-Ford running time" --explain   # keyword search and 
 python -m rag.ask "how does edit distance work"   # answer with the default setup; add --setup NAME or --closed-book
 python -m rag.answer_eval --setup rerank-evidence --save   # score quote-backed answers (needs llama3.1:8b)
 python -m rag.ask "how does edit distance work" --setup rerank-evidence   # answer, then VERIFIED or NOT VERIFIED
+python -m rag.answer_eval --setup rerank-retry --save   # grade the passages, rewrite the question if they are poor
 python -m rag.label_sample             # pick 20 claims to label by hand (writes data/derived/labels.md)
 python -m rag.judge_eval               # how often does the judge (qwen2.5:14b) agree with your labels?
 python -m rag.judge_answers            # judge every claim of the evidence run
 python -m rag.traces                   # the recent requests, one line each
 python -m rag.traces --id <id> --full  # replay one request: exact prompt, chunks, answer
 python -m rag.traces --stats           # time per step (p50, p95, max) and token totals
-pytest                                 # 296 tests, no Ollama or real book needed
+pytest                                 # 314 tests, no Ollama or real book needed
 ```
 
 ## 📁 Project layout
@@ -470,6 +513,7 @@ pytest                                 # 296 tests, no Ollama or real book neede
     │   ├── judge_eval.py       # how often the judge agrees with the hand labels
     │   ├── judge_answers.py    # judges every claim of an evidence run
     │   ├── label_sample.py     # picks claims for hand labelling
+    │   ├── corrective.py       # grades the passages and rewrites the question if they are poor
     │   ├── ask.py              # ask the book a question from the command line
     │   ├── tracing.py          # trace and span recorder, one JSON line per request
     │   ├── pipeline.py         # the traced online path: embed, retrieve, prompt, generate, verify

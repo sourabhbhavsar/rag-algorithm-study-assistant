@@ -57,6 +57,8 @@ class AnswerScore:
     format_error: bool = False         # evidence format: the reply could not be read as the required JSON
     claims: int = 0                    # evidence format: how many claims the answer made...
     claims_verified: int = 0           # ...and how many of them have a quote found in their passage
+    rounds: int = 0                    # corrective retrieval: rewrites this question needed (0 = first retrieval was good)
+    gave_up: bool = False              # corrective retrieval: the grader said no after every retry, so we abstained
 
 
 def score_answer(question: Question, answer: Answer) -> AnswerScore:
@@ -64,7 +66,8 @@ def score_answer(question: Question, answer: Answer) -> AnswerScore:
     retrieved_gold = any(sections_of(h.chunk) & gold for h in answer.hits)
     cited_gold = any(sections_of(hit.chunk) & gold for _, hit in answer.sources())
     score = AnswerScore(question.id, question.type, question.covered, answer.abstained, len(answer.cited),
-                        len(answer.invalid_citations), retrieved_gold, cited_gold)
+                        len(answer.invalid_citations), retrieved_gold, cited_gold,
+                        rounds=answer.retrieval_rounds, gave_up=answer.gave_up)
     if answer.format == "evidence":
         if answer.format_error:
             score.format_error = True
@@ -99,7 +102,19 @@ def summarize(scores: list[AnswerScore]) -> dict:
                       "answers_with_invalid_citation": sum(1 for s in answered if s.invalid > 0),
                       "answers": len(answered)},
         "verification": verification_summary(scores),
+        "retry": retry_summary(scores),
     }
+
+
+def retry_summary(scores: list[AnswerScore]) -> dict:
+    """Corrective retrieval only: how often the grader sent retrieval back, and whether giving up was right."""
+    retried = [s for s in scores if s.rounds > 0]
+    return {"questions_retried": len(retried), "rounds": sum(s.rounds for s in scores),
+            "retried_and_found_gold": sum(1 for s in retried if s.retrieved_gold and s.covered),
+            "retried_answerable": sum(1 for s in retried if s.covered),
+            "gave_up": sum(s.gave_up for s in scores),
+            "gave_up_on_answerable": sum(1 for s in scores if s.gave_up and s.covered),
+            "gave_up_on_not_covered": sum(1 for s in scores if s.gave_up and not s.covered)}
 
 
 def verification_summary(scores: list[AnswerScore]) -> dict:
@@ -128,6 +143,12 @@ def report(summary: dict) -> str:
         f"citations         {ci['answers_without_citation']} of {ci['answers']} answers cite nothing, "
         f"{ci['answers_with_invalid_citation']} cite a passage that was never sent",
     ]
+    r = summary.get("retry") or {}
+    if r.get("rounds") or r.get("gave_up"):
+        lines.append(f"retry             {r['questions_retried']} questions needed a rewrite ({r['rounds']} rounds); "
+                     f"{r['retried_and_found_gold']} of {r['retried_answerable']} answerable ones then had a gold section; "
+                     f"grader still said no on {r['gave_up']} ({r['gave_up_on_not_covered']} not covered, "
+                     f"{r['gave_up_on_answerable']} answerable)")
     v = summary.get("verification") or {}
     if v.get("answers_checked") or v.get("format_errors"):
         lines += [f"quotes            {v['fully_verified']} of {v['answers_checked']} answers fully verified; "
@@ -190,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def on_answer(n, total, q, answer, score):
         flag = "ABSTAIN" if score.abstained else f"cites {score.cited}"
-        print(f"{n:>3}/{total} {q.id} [{q.type}] {flag}  retrieved_gold={score.retrieved_gold} cited_gold={score.cited_gold}",
+        retry = f"  rewrites={score.rounds}{' GRADER-NO' if score.gave_up else ''}" if score.rounds else ""
+        print(f"{n:>3}/{total} {q.id} [{q.type}] {flag}  retrieved_gold={score.retrieved_gold} cited_gold={score.cited_gold}{retry}",
               flush=True)
         log.write(json.dumps({"id": q.id, "question": q.question, "answer": answer.text,
                               "claims": [{"claim": c.text, "passage": c.passage, "quote": c.quote} for c in answer.claims],

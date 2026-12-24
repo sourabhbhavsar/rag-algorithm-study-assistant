@@ -42,6 +42,11 @@ class Setup:
     first_stage: str = "vector"          # rerank: where the candidates come from (vector | hybrid)
     bm25_breadcrumb: bool = True         # bm25 and hybrid: also index each chunk's 'Chapter > Section' header
     rerank_breadcrumb: bool = True       # rerank: the reranker also reads that header
+    max_retries: int = 0                 # corrective retrieval: rewrite-and-retry this many times if the grader says the
+                                         # passages are not enough (0 = off); the model that grades and rewrites is `llm`
+    rewrite_with_contents: bool = False  # corrective retrieval: show the rewriter the book's table of contents
+    abstain_when_unsure: bool = False    # corrective retrieval: if the grader still says no after every retry, answer
+                                         # NOT COVERED without asking the model (False: the model still gets the passages)
     reranker: str = DEFAULT_RERANKER     # rerank: the cross-encoder model
     embedding_model: str = DEFAULT_MODEL
     llm: str = DEFAULT_LLM               # the model that writes answers
@@ -60,6 +65,7 @@ class Setup:
         check(self.first_stage in FIRST_STAGES, f"first_stage must be one of {FIRST_STAGES}, not {self.first_stage!r}")
         check(self.answer_format in ANSWER_FORMATS, f"answer_format must be one of {ANSWER_FORMATS}, not {self.answer_format!r}")
         check(self.k >= 1 and self.pool >= 1 and self.rrf_k >= 1, "k, pool and rrf_k must be positive")
+        check(0 <= self.max_retries <= 5, f"max_retries must be between 0 and 5, not {self.max_retries}")
         check(self.llm_timeout_s > 0 and self.llm_max_tokens >= 1, "llm_timeout_s and llm_max_tokens must be positive")
         check(self.retriever != "rerank" or self.pool >= self.k, f"pool ({self.pool}) must be at least k ({self.k}) to rerank")
 

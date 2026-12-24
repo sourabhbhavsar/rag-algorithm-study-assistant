@@ -189,6 +189,8 @@ class Answer:
     claims: list[Claim] = field(default_factory=list)            # claim + passage + proof quote (evidence format only)
     format: str = "prose"                                        # prose | evidence
     format_error: str | None = None                              # evidence format: why the reply could not be read
+    retrieval_rounds: int = 0                                    # corrective retrieval: rewrites that were needed
+    gave_up: bool = False                                        # corrective retrieval: grader said no, retries spent
 
     @property
     def abstained(self) -> bool:

@@ -57,7 +57,13 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"[{answer.mode}, setup {setup.name}] {args.question}\n\n{answer.text}\n")
     if answer.mode == "grounded":
-        if answer.abstained:
+        if answer.retrieval_rounds:
+            print(f"(the first search was judged not good enough: {answer.retrieval_rounds} rewrite round(s) were tried)\n")
+        if answer.gave_up and answer.abstained:
+            print("The passages were judged insufficient even after rewriting the question, so no answer was written.")
+        elif answer.gave_up:
+            print("(the grader was still not satisfied with the passages after rewriting, but the model was given them anyway)")
+        if answer.abstained and not answer.gave_up:
             print("The model said the passages do not cover this question.")
         for n, hit in answer.sources():
             print(f"  [{n}] {hit.chunk.citation}  ({hit.chunk.chunk_id}, score {hit.score:.3f})\n      {snippet(hit.chunk.text, 150)}")
