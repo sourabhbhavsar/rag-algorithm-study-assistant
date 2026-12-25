@@ -70,7 +70,12 @@ def _build_base(setup: Setup, con: sqlite3.Connection, embed, scorers: dict | No
     def lexical() -> BM25Index:
         return BM25Index(chunks, breadcrumb=setup.bm25_breadcrumb)
 
-    if setup.retriever == "vector":
+    if setup.retriever == "opensearch":
+        from rag.opensearch_index import OpenSearchIndex, connect, index_name
+        index = OpenSearchIndex(connect(), chunks, EmbedConfig(**{**VARIANTS[setup.variant].__dict__, "model": setup.embedding_model}),
+                                mode=setup.opensearch_mode, index=index_name(setup.strategy, setup.variant),
+                                pool=setup.pool, rrf_k=setup.rrf_k)
+    elif setup.retriever == "vector":
         index = vector()
     elif setup.retriever == "bm25":
         index = lexical()

@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
             retriever = build_retriever(setup, open_db(), make_embed(setup))
             answer = answer_question(args.question, retriever, chat, tracer, tags={"source": "ask"})
             if args.show_prompt:
-                for m in grounded_messages(args.question, answer.hits):
+                for m in grounded_messages(args.question, answer.hits, setup.answer_format, setup.passage_format):
                     print(f"--- {m['role']} ---\n{m['content']}\n")
     except (LookupError, RuntimeError, ValueError) as exc:
         print(exc)

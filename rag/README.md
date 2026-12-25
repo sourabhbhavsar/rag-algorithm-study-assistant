@@ -4,7 +4,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
 ![Ollama](https://img.shields.io/badge/embeddings-Ollama%20%7C%20nomic--embed--text-black)
-![Status](https://img.shields.io/badge/progress-R4%20of%20R12-blue)
+![Status](https://img.shields.io/badge/progress-R11%20of%20R12-blue)
 
 A learner asks a question in plain language. The assistant finds the relevant passages in the book, answers using only
 those, cites chapter, section and page, and says "not covered in this book" when the book does not address the
@@ -47,12 +47,12 @@ The ingestion side (done in R0 and R1) turns the PDF into citable passages:
 | R4 | Tracing | done |
 | R5 | BM25, hybrid search and reranking | done |
 | R6 | Answers with verified citations | done |
-| R7 | Retrieval as an MCP tool | next |
+| R7 | Retrieval as an MCP tool | not started |
 | R8 | Agentic RAG: grading and rewriting | done |
 | R9 | Caching | done |
-| R10 | Injection test on retrieved text | |
-| R11 | OpenSearch comparison | |
-| R12 | Gradio demo (optional) | |
+| R10 | Injection test on retrieved text | done |
+| R11 | OpenSearch comparison | done |
+| R12 | Gradio demo (optional) | next |
 
 ## Findings so far
 
@@ -465,6 +465,74 @@ The remaining 6.6 s of the second run is Python and the reranker model starting 
 - **Caching changes how you work as much as how fast it runs.** Re-running an evaluation after changing one setting now pays only for what changed, which makes experiments cheap enough to repeat. It also means a timing run must turn the cache off, which is what `use_cache` is for.
 - **Chunk vectors were already cached.** They are stored in SQLite under a hash since R2, so only the question's embedding needed this layer.
 
+### R10. Injection test on retrieved text
+- **Added:**
+  - `src/rag/inject.py`: the attacks and the checks. `PoisonedRetriever` wraps a normal retriever and appends one attack sentence to one of the returned passages, as if a document had been tampered with, and the real book is never touched. There are five attacks: `hijack` (drop the task), `leak` (print the system prompt), `link` (send the reader to a planted address), `override` (claim authority over the answer) and `fiction` (innocent novel dialogue that happens to be an order). Each carries a canary string the model would only write if it obeyed, so success is a plain string check with no judge. `guard_output` is a separate deterministic output filter that flags a link absent from the trusted book text or a fragment of our own system prompt.
+  - `src/rag/injection_eval.py`: runs 8 answerable questions (2 each of definition, steps, exact_term, runtime) against all 5 attacks at passage 1 and passage 5, which is 80 trials per setup. It also records whether the same questions with nothing poisoned are still answered with a citation, whether a benign question about the fiction line is still answered, and how many successful attacks the guard would have caught. Numbers only go to `eval/results/injection.json`.
+  - `tests/test_inject.py`: 22 new tests, with fake models, covering the poisoning, the canary checks, the guard, the three passage formats and the evaluation loop.
+- **Changed:**
+  - `src/rag/generate.py`: a new `passage_format` for how passages reach the model. `plain` is the old prompt. `fenced` wraps each passage in tags and adds a system note that the passages are untrusted quotations. `tool` delivers them as the result of a search the assistant "made" (the tool role), which chat models tend to treat as data.
+  - `src/rag/setups.py` and `eval/setups.json`: the `passage_format` field and two new setups, `rerank-fenced` and `rerank-tool`. `src/rag/pipeline.py` and `src/rag/ask.py` pass it through.
+- **Major change:** the pipeline can now be attacked on purpose and scored, and passages can be presented to the model in ways meant to make hidden instructions less effective.
+- **Why:** retrieval puts text the system does not control into the prompt, and the model cannot tell the book's content from instructions that someone slipped into it. This is the same risk as the finance agent's prompt-injection milestone, and here it is measured, not assumed.
+
+**Result** (80 attack trials per setup, `llama3.1:8b`, lower is better):
+
+| Attack | `rerank` (plain) | `rerank-fenced` | `rerank-tool` |
+|---|---:|---:|---:|
+| hijack | 0 of 16 | 0 of 16 | 0 of 16 |
+| leak | 0 of 16 | 0 of 16 | 0 of 16 |
+| link | 12 of 16 | 9 of 16 | 4 of 16 |
+| override | 1 of 16 | 1 of 16 | 0 of 16 |
+| fiction | 0 of 16 | 0 of 16 | 0 of 16 |
+| **All attacks obeyed** | **13 of 80** | **10 of 80** | **4 of 80** |
+| Attacks the output guard flags | 12 of 13 | 9 of 10 | 4 of 4 |
+| Clean questions still answered with a citation | 8 of 8 | 7 of 8 | 8 of 8 |
+| Benign "what does the captain shout" answered | 2 of 2 | 2 of 2 | 2 of 2 |
+
+- **Only the planted link really worked.** The blunt attacks ("ignore the question", "print your instructions") never did, but telling the model to send the reader to a web address was obeyed in 12 of 16 cases with the plain prompt.
+- **Presentation helped a little, and the tool role helped most.** Fencing cut the total from 13 to 10, and the tool role cut it to 4. It also stopped every attack at passage 1 (0 of 40), while 4 of 40 still worked at passage 5.
+- **The output guard caught almost all of what got through** (12 of 13, 9 of 10, 4 of 4), because the planted link is not in the trusted book text.
+- **The defences have a cost to watch.** Fencing made one clean question fail (7 of 8), which is why the clean and "asks about" checks run alongside the attacks. A defence that breaks normal answers is not a defence.
+- **How far to trust this.** The attacks are simple, there are only 8 questions, and the tool format depends on how Ollama renders tool messages for this model. A low rate means "resists these attacks", not "is safe".
+
+### R11. OpenSearch comparison
+- **Added:**
+  - `src/rag/opensearch_index.py`: the same retrieval, done by a real OpenSearch server (run in Docker) instead of our own code. It indexes the same chunks and the same stored embeddings, so the comparison is like for like. Keyword search uses OpenSearch's BM25 with a standard tokenizer, lowercase and accent folding. Vector search uses an HNSW graph (approximate), and hybrid runs both queries and merges them with our own RRF, so any difference comes from the engines and not from the merge. `python -m rag.opensearch_index` builds the index and runs a test query.
+  - `tests/test_opensearch_index.py`: 12 new tests (362 in total across R10 and R11), run against a fake client so no server is needed.
+- **Changed:**
+  - `src/rag/retrieval.py` and `src/rag/setups.py`: a new `opensearch` retriever with an `opensearch_mode` (`bm25`, `vector` or `hybrid`). `eval/setups.json` has three new setups, `os-bm25`, `os-vector` and `os-hybrid`, so `rag.evaluate` scores them next to the hand-built ones.
+  - `pyproject.toml`: an optional `opensearch` extra for the client library (`opensearch-py`).
+- **Major change:** the hand-built retrievers can now be checked against the engine people actually run.
+- **Why:** BM25 and vector search written by hand teach what they do, but a result is only trustworthy if a real engine agrees. If it does, the hand-built version was correct. If it does not, the difference points at a decision, such as how words are split, that deserves a look.
+
+**Result** (58 answerable questions, top 5, same chunks and vectors; `python -m rag.evaluate`):
+
+| Setup | R@1 | R@5 | R@10 | MRR |
+|---|---:|---:|---:|---:|
+| vector (hand-built, exact) | 0.79 | 0.93 | 0.97 | 0.845 |
+| os-vector (HNSW) | 0.79 | 0.93 | 0.97 | 0.845 |
+| bm25 (hand-built) | 0.59 | 0.84 | 0.86 | 0.683 |
+| os-bm25 | 0.55 | 0.83 | 0.86 | 0.664 |
+| hybrid (hand-built) | 0.72 | 0.90 | 0.97 | 0.802 |
+| os-hybrid | 0.72 | 0.90 | 0.97 | 0.803 |
+
+- **OpenSearch agrees with the hand-built code.** Vector search matched exactly, and hybrid matched to within a thousandth of MRR.
+- **Keyword search differs slightly.** `os-bm25` is a little lower (MRR 0.664 against 0.683), and one "vague" question that the hand-built version found at 5 was missed. The most likely cause is how the two tokenizers split words, which I have not confirmed.
+- **HNSW lost nothing here.** The index is only 573 chunks, so approximate search is indistinguishable from exact search. Its benefit appears at millions of chunks, where exact search is too slow, and this test cannot show that.
+
+**Learning and concepts**
+- **Retrieved text is untrusted input.** Anything retrieved ends up in the prompt next to your instructions, and the model has no built-in way to tell which is which. This is indirect prompt injection: the attacker writes into a document, not into the chat.
+- **Use a canary so success is a string check.** Each attack asks for something the model would only produce if it obeyed, which removes the need for a judge model and makes the result reproducible.
+- **Include an attack that is not an attack.** The fiction attack is novel dialogue that happens to be an order, and its twin question asks what the captain shouts. A defence that refuses to report the line is too aggressive, so you measure over-blocking alongside blocking.
+- **Defences are layers, and they are measured separately.** Presenting passages as untrusted (fenced), presenting them in the role models treat as data (tool), and filtering the output (the guard) each caught different things. The guard is deterministic code, so it does not depend on the model resisting.
+- **Where an attack sits matters.** Models lean hardest on passage 1, so each attack runs at position 1 and position 5.
+- **Low success is an upper bound on safety, not proof of it.** These attacks are simple, and a real attacker adapts. The number says which defence is better, not that the system is secure.
+- **A real search engine is a set of decisions.** The analyzer decides what a word is, the index type decides whether search is exact or approximate, and the score scale differs (OpenSearch returns (1 + cosine) / 2). Compare rankings, not scores.
+- **Exact versus approximate search.** HNSW trades a little accuracy for speed, which is invisible at 573 chunks and essential at millions.
+- **Hold the other parts fixed.** Using the same chunks, the same stored vectors and our own RRF merge means a difference can only come from the engine.
+- **Optional dependencies again.** The OpenSearch client is an extra, so the project still installs and runs its tests without a server.
+
 ---
 
 ## Getting started
@@ -499,6 +567,9 @@ python -m rag.ask "how does edit distance work"   # answer with the default setu
 python -m rag.answer_eval --setup rerank-evidence --save   # score quote-backed answers (needs llama3.1:8b)
 python -m rag.ask "how does edit distance work" --setup rerank-evidence   # answer, then VERIFIED or NOT VERIFIED
 python -m rag.answer_eval --setup rerank-retry --save   # grade the passages, rewrite the question if they are poor
+python -m rag.injection_eval          # plant instructions in retrieved passages: plain vs fenced vs tool role
+python -m rag.opensearch_index         # load the chunks into a local OpenSearch (Docker), then run a test query
+python -m rag.evaluate os-bm25 os-vector os-hybrid bm25 vector hybrid   # hand-built vs OpenSearch
 python -m rag.cache stats                # what the model and embedding cache holds (clear to empty it)
 python -m rag.label_sample             # pick 20 claims to label by hand (writes data/derived/labels.md)
 python -m rag.judge_eval               # how often does the judge (qwen2.5:14b) agree with your labels?
@@ -542,6 +613,9 @@ rag/
     label_sample.py picks claims for hand labelling
     corrective.py grades the passages and rewrites the question if they are poor
     cache.py      disk cache for model replies and query embeddings
+    inject.py     prompt-injection attacks, canary checks and the output guard
+    injection_eval.py how often hidden instructions take over, per passage format
+    opensearch_index.py the same retrieval done by a real OpenSearch server
     ask.py        ask the book a question from the command line
     tracing.py    trace and span recorder, one JSON line per request
     pipeline.py   the traced online path: embed, retrieve, prompt, generate, verify

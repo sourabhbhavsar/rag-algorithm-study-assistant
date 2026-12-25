@@ -32,9 +32,34 @@
       "retriever": "hybrid",
       "note": "Vector + BM25 merged with reciprocal rank fusion. Scored worse than vectors alone on this book."
     },
+    "os-bm25": {
+      "retriever": "opensearch",
+      "opensearch_mode": "bm25",
+      "note": "R11: keyword search done by OpenSearch (needs the server running and the index loaded)."
+    },
+    "os-vector": {
+      "retriever": "opensearch",
+      "opensearch_mode": "vector",
+      "note": "R11: vector search done by OpenSearch (HNSW, approximate) instead of exact numpy search."
+    },
+    "os-hybrid": {
+      "retriever": "opensearch",
+      "opensearch_mode": "hybrid",
+      "note": "R11: OpenSearch keyword and vector results merged with our RRF."
+    },
     "rerank": {
       "retriever": "rerank",
       "note": "Top 20 vector candidates re-sorted by a cross-encoder. Best top-5 coverage in R5."
+    },
+    "rerank-fenced": {
+      "retriever": "rerank",
+      "passage_format": "fenced",
+      "note": "The rerank setup with the passages wrapped in tags and a system note that they are untrusted quotations (R10, a defence against injected instructions)."
+    },
+    "rerank-tool": {
+      "retriever": "rerank",
+      "passage_format": "tool",
+      "note": "As rerank-fenced, but the passages arrive as the result of a search the assistant made (tool role), which chat models treat as data (R10). Experimental: depends on how Ollama renders tool messages for the model."
     },
     "rerank-hybrid": {
       "retriever": "rerank",

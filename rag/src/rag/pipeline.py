@@ -40,7 +40,7 @@ def answer_question(question: str, retriever, chat: Chat, tracer=NULL_TRACER, ta
 
         evidence_format = setup.answer_format == "evidence"
         with tracer.span("build_prompt") as span:
-            messages = grounded_messages(question, hits, setup.answer_format)
+            messages = grounded_messages(question, hits, setup.answer_format, setup.passage_format)
             span.set(messages=messages, prompt_chars=sum(len(m["content"]) for m in messages),
                      answer_format=setup.answer_format)
 

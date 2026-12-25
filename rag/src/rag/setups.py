@@ -19,12 +19,13 @@ from pathlib import Path
 
 from rag.chunk import STRATEGIES
 from rag.embed import DEFAULT_MODEL
-from rag.generate import ANSWER_FORMATS, DEFAULT_LLM
+from rag.generate import ANSWER_FORMATS, DEFAULT_LLM, PASSAGE_FORMATS
 from rag.rerank import DEFAULT_RERANKER
 from rag.vectors import VARIANTS
 
 DEFAULT_SETUPS = Path(__file__).resolve().parents[2] / "eval" / "setups.json"
-RETRIEVERS = ("vector", "bm25", "hybrid", "rerank")
+RETRIEVERS = ("vector", "bm25", "hybrid", "rerank", "opensearch")
+OPENSEARCH_MODES = ("bm25", "vector", "hybrid")
 FIRST_STAGES = ("vector", "hybrid")
 TEXT_KINDS = {"section", "intro"}                 # everything except the Exercises chunks
 
@@ -47,11 +48,14 @@ class Setup:
     rewrite_with_contents: bool = False  # corrective retrieval: show the rewriter the book's table of contents
     abstain_when_unsure: bool = False    # corrective retrieval: if the grader still says no after every retry, answer
                                          # NOT COVERED without asking the model (False: the model still gets the passages)
+    opensearch_mode: str = "hybrid"      # opensearch: which search OpenSearch runs (bm25 | vector | hybrid); needs a running
+                                         # server loaded with `python -m rag.opensearch_index`
     reranker: str = DEFAULT_RERANKER     # rerank: the cross-encoder model
     embedding_model: str = DEFAULT_MODEL
     llm: str = DEFAULT_LLM               # the model that writes answers
     answer_format: str = "prose"         # prose: answer with [n] markers | evidence: the answer must also quote its proof
-    use_cache: bool = True               # replay identical model and embedding calls from data/derived/cache/ (rag.cache)
+    passage_format: str = "plain"        # how passages reach the model: plain | fenced (tagged, untrusted) | tool (as a tool result)
+    use_cache: bool = True              # replay identical model and embedding calls from data/derived/cache/ (rag.cache)
     llm_timeout_s: float = 180.0         # give up waiting for the model after this many seconds
     llm_max_tokens: int = 800            # longest answer the model may write (stops a repetition loop)
     note: str = ""
@@ -63,8 +67,10 @@ class Setup:
         check(self.retriever in RETRIEVERS, f"retriever must be one of {RETRIEVERS}, not {self.retriever!r}")
         check(self.strategy in STRATEGIES, f"strategy must be one of {list(STRATEGIES)}, not {self.strategy!r}")
         check(self.variant in VARIANTS, f"variant must be one of {list(VARIANTS)}, not {self.variant!r}")
+        check(self.opensearch_mode in OPENSEARCH_MODES, f"opensearch_mode must be one of {OPENSEARCH_MODES}, not {self.opensearch_mode!r}")
         check(self.first_stage in FIRST_STAGES, f"first_stage must be one of {FIRST_STAGES}, not {self.first_stage!r}")
         check(self.answer_format in ANSWER_FORMATS, f"answer_format must be one of {ANSWER_FORMATS}, not {self.answer_format!r}")
+        check(self.passage_format in PASSAGE_FORMATS, f"passage_format must be one of {PASSAGE_FORMATS}, not {self.passage_format!r}")
         check(self.k >= 1 and self.pool >= 1 and self.rrf_k >= 1, "k, pool and rrf_k must be positive")
         check(0 <= self.max_retries <= 5, f"max_retries must be between 0 and 5, not {self.max_retries}")
         check(self.llm_timeout_s > 0 and self.llm_max_tokens >= 1, "llm_timeout_s and llm_max_tokens must be positive")
