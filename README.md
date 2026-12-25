@@ -64,65 +64,15 @@ The textbook is the test bed (Jeff Erickson's *Algorithms*, free under CC BY 4.0
 
 ## 🏗️ Architecture
 
-The system has two paths that meet in a store, plus three things that wrap around both: tracing, caching and evaluation.
+The system has two paths that meet in a store, plus four things that wrap around both: tracing, caching, setups and evaluation.
 
-```mermaid
-flowchart LR
-    subgraph OFFLINE["OFFLINE: build the index once  (R0 to R2)"]
-        direction LR
-        PDF["📕 Book PDF<br/>never committed"] --> EXT["Extract<br/>poppler -layout"]
-        EXT --> CLN["Clean<br/>ligatures, headers,<br/>hyphens, page numbers"]
-        CLN --> STR["Structure<br/>chapters, sections,<br/>pages"]
-        STR --> CHK["Chunk<br/>never crosses a section"]
-        CHK --> DB[("SQLite<br/>chunks + content hash")]
-        DB --> EMB["Embed<br/>nomic-embed-text<br/>768 numbers per chunk"]
-        EMB --> VEC[("Vectors<br/>stored by hash")]
-    end
+<p align="center"><img src="docs/img/architecture.svg" alt="Architecture diagram. Offline path: book PDF, extract, clean, structure, chunk, SQLite store, embed, vectors. Online path: question, retrieve, rerank, grade (with a rewrite loop), build prompt, generate, verify, answer. Tracing, caching, setups and evaluation wrap both paths." width="100%"></p>
 
-    subgraph ONLINE["ONLINE: answer one question  (R2 to R9)"]
-        direction LR
-        Q["❓ Question"] --> RET["Retrieve<br/>vector search, top 20"]
-        RET --> RR["Rerank<br/>cross-encoder, keep 5"]
-        RR --> GR{"Grade<br/>right material<br/>found?"}
-        GR -- "no, up to 2 times" --> RW["Rewrite<br/>book-style queries"]
-        RW --> RET
-        GR -- yes --> PR["Build prompt<br/>passages + rules"]
-        PR --> GEN["Generate<br/>local LLM, JSON claims<br/>with exact quotes"]
-        GEN --> VER["Verify<br/>is each quote really<br/>in its passage?"]
-        VER --> ANS["✅ Answer<br/>claims + citations<br/>or NOT COVERED"]
-    end
-
-    DB -. "chunks" .-> RET
-    VEC -. "vectors" .-> RET
-
-    classDef store fill:#fff3cd,stroke:#b58900,color:#000
-    classDef check fill:#d1e7dd,stroke:#198754,color:#000
-    classDef model fill:#cfe2ff,stroke:#0d6efd,color:#000
-    class DB,VEC store
-    class VER,GR check
-    class GEN,EMB,RR model
-```
-
-> Yellow is storage, blue is a model, green is a check. The dotted lines show the online path reading what the offline path built.
+> The numbers on the boxes match the stage numbers in the tables below. The dashed lines show the online path reading what the offline path built.
 
 ### What wraps around both paths
 
-```mermaid
-flowchart TB
-    subgraph CORE["The pipeline"]
-        P["retrieve → rerank → grade → prompt → generate → verify"]
-    end
-    TR["🔍 Tracing (R4)<br/>every step timed and recorded:<br/>prompt, chunks, scores, tokens"]
-    CA["⚡ Caching (R9)<br/>identical model and embedding<br/>calls replayed from disk"]
-    EV["📏 Evaluation (R3, R5, R6, R8, R10, R11)<br/>labelled questions, quote checks,<br/>judge model, injection trials"]
-    SU["🧩 Setups (R5)<br/>one named file defines<br/>a whole pipeline"]
-
-    SU -- "defines" --> CORE
-    CORE -- "emits" --> TR
-    CA -- "sits under every model call" --> CORE
-    EV -- "runs the pipeline and scores it" --> CORE
-    TR -. "explains a bad score" .-> EV
-```
+<p align="center"><img src="docs/img/layers.svg" alt="The pipeline in the centre, defined by setups, with caching under it, tracing recording it and evaluation running and scoring it." width="100%"></p>
 
 **Why it is built this way.** Every box in the main diagram can be swapped for another, because every retriever has the same `ask` call and every chat model has the same call signature. That is what let us compare vectors with BM25, hybrid and OpenSearch on identical questions, and add the grader and the cache without rewriting the pipeline.
 
@@ -183,19 +133,7 @@ Think of building this like studying for an exam you cannot see.
 
 ### The ladder of checks
 
-```mermaid
-flowchart TB
-    A["1️⃣ Retrieval eval<br/>Did the right section reach the prompt?<br/>64 labelled questions: recall@k, MRR"]
-    B["2️⃣ Answer eval, by code<br/>Did it abstain when it should?<br/>Are the cited numbers real?"]
-    C["3️⃣ Quote verification, by code<br/>Is each quote really in its passage?"]
-    D["4️⃣ Judge model<br/>Does the quote say what the claim says,<br/>and help answer the question?"]
-    E["5️⃣ Injection trials<br/>Can text hidden in a passage take over?"]
-    F["6️⃣ Traces<br/>Why did a question fail,<br/>and where did the time go?"]
-
-    A --> B --> C --> D
-    E -. "attacks the same pipeline" .-> B
-    F -. "explains any failure above" .-> A
-```
+<p align="center"><img src="docs/img/eval-ladder.svg" alt="The six layers of checks: retrieval eval, answer eval, quote verification, judge model, injection trials and traces." width="100%"></p>
 
 | Layer | Question it answers | Who decides | How it works | Trust level |
 |---|---|---|---|---|
